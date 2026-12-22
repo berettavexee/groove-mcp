@@ -3,27 +3,32 @@
 Caches API responses to reduce latency, respect rate limits, and enable
 offline access to previously fetched data.
 
-Each service has a configurable TTL (time-to-live):
-- Stable metadata (MusicBrainz, Cover Art): 7 days
-- Semi-stable metadata (Deezer, iTunes, Genius): 24 hours
-- Dynamic stats (ListenBrainz, Last.fm): 1 hour
-- Lyrics (LRCLIB): 30 days (rarely change)
+TTL is adaptive based on content age when a release date is available:
+- Content > 10 years old: 30 days (very stable, e.g. Discovery 2001)
+- Content 5-10 years old: 7 days
+- Content 1-5 years old: 24 hours
+- Content < 1 year old: 1 hour
+- Content < 1 month old: 15 minutes (very recent, data still in flux)
+
+Services without release date info fall back to default TTLs.
 """
 
 import hashlib
 import json
 import sqlite3
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .config import settings
 
-# Default TTLs in seconds, per service
+# Default TTLs in seconds, per service (used when no release date is available)
 DEFAULT_TTLS: dict[str, int] = {
     "deezer": 86400,  # 24 hours
     "lastfm": 3600,  # 1 hour (dynamic stats)
     "listenbrainz": 3600,  # 1 hour (dynamic stats)
+    "listenbrainz_labs": 86400,  # 24 hours
     "musicbrainz": 604800,  # 7 days (stable metadata)
     "coverart": 604800,  # 7 days (stable images)
     "itunes": 86400,  # 24 hours
@@ -31,6 +36,103 @@ DEFAULT_TTLS: dict[str, int] = {
     "lrclib": 2592000,  # 30 days (lyrics rarely change)
     "theaudiodb": 86400,  # 24 hours
 }
+
+# Adaptive TTL tiers based on content age (in seconds)
+ADAPTIVE_TTL_TIERS: list[tuple[int, int]] = [
+    # (max_age_seconds, ttl_seconds)
+    (30 * 86400, 900),  # < 1 month: 15 min (very recent, data in flux)
+    (365 * 86400, 3600),  # < 1 year: 1 hour
+    (5 * 365 * 86400, 86400),  # < 5 years: 24 hours
+    (10 * 365 * 86400, 604800),  # < 10 years: 7 days
+    (999 * 365 * 86400, 2592000),  # >= 10 years: 30 days (very stable)
+]
+
+
+def compute_adaptive_ttl(release_date: str | None, default_ttl: int) -> int:
+    """Compute TTL based on content age from release date.
+
+    Args:
+        release_date: ISO date string (e.g. "2001-03-12", "2001", "12 March 2001").
+        default_ttl: Fallback TTL if date can't be parsed.
+
+    Returns:
+        TTL in seconds, adjusted for content age.
+    """
+    if not release_date:
+        return default_ttl
+
+    age_seconds = _parse_age(release_date)
+    if age_seconds is None:
+        return default_ttl
+
+    for max_age, ttl in ADAPTIVE_TTL_TIERS:
+        if age_seconds < max_age:
+            return ttl
+
+    return ADAPTIVE_TTL_TIERS[-1][1]  # Oldest tier
+
+
+def _parse_age(date_str: str) -> int | None:
+    """Parse a date string and return age in seconds. Returns None on failure."""
+    now = datetime.now(timezone.utc)
+
+    # Try various date formats
+    formats = [
+        "%Y-%m-%d",  # 2001-03-12
+        "%Y-%m-%dT%H:%M:%SZ",  # 2001-03-12T00:00:00Z
+        "%Y-%m-%dT%H:%M:%S",  # 2001-03-12T00:00:00
+        "%Y",  # 2001
+        "%d %B %Y",  # 12 March 2001
+        "%B %d, %Y",  # March 12, 2001
+    ]
+
+    for fmt in formats:
+        try:
+            dt = datetime.strptime(date_str, fmt)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            age = (now - dt).total_seconds()
+            return max(0, int(age))  # Don't return negative age
+        except ValueError:
+            continue
+
+    return None
+
+
+def extract_release_date(data: Any) -> str | None:
+    """Extract release date from API response data.
+
+    Looks for common field names across different services.
+    """
+    if not isinstance(data, dict):
+        return None
+
+    # Common release date field names across services
+    date_fields = [
+        "release_date",
+        "releaseDate",
+        "release_date_for_display",
+        "date",
+        "intYearReleased",
+        "year",
+        "first_release_date",
+        "release_date_original",
+    ]
+
+    for field in date_fields:
+        value = data.get(field)
+        if value and isinstance(value, str):
+            return value
+
+    # Check nested objects (e.g. album.release_date in track responses)
+    for nested_key in ("album", "release", "recording"):
+        nested = data.get(nested_key)
+        if isinstance(nested, dict):
+            result = extract_release_date(nested)
+            if result:
+                return result
+
+    return None
 
 
 class Cache:
@@ -102,10 +204,18 @@ class Cache:
         params: dict | None = None,
         ttl: int | None = None,
     ) -> None:
-        """Store a value in the cache."""
+        """Store a value in the cache with adaptive TTL.
+
+        If the value contains a release date, the TTL is adjusted based
+        on content age (older content = longer TTL).
+        """
         key = self._make_key(service, endpoint, params)
+
         if ttl is None:
-            ttl = DEFAULT_TTLS.get(service, 86400)
+            default_ttl = DEFAULT_TTLS.get(service, 86400)
+            release_date = extract_release_date(value)
+            ttl = compute_adaptive_ttl(release_date, default_ttl)
+
         now = time.time()
         expires_at = now + ttl
 

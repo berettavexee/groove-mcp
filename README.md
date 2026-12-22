@@ -13,18 +13,24 @@ Includes a **SQLite cache** to reduce latency, respect rate limits, and enable o
 - `cache_clear` — Clear cache entries (all or by service)
 - `cache_clear_expired` — Remove expired entries only
 
-All API responses are automatically cached with per-service TTLs:
-| Service | TTL | Reason |
-|---------|-----|--------|
-| MusicBrainz | 7 days | Stable metadata, 1 req/s rate limit |
-| Cover Art Archive | 7 days | Stable images |
-| LRCLIB | 30 days | Lyrics rarely change |
-| Deezer | 24 hours | Semi-stable metadata |
-| iTunes | 24 hours | Semi-stable metadata |
-| Genius | 24 hours | Semi-stable metadata |
-| TheAudioDB | 24 hours | Semi-stable metadata |
-| Last.fm | 1 hour | Dynamic stats |
-| ListenBrainz | 1 hour | Dynamic stats |
+All API responses are automatically cached with **adaptive TTLs** based on content age:
+
+| Content Age | TTL | Example |
+|------------|-----|---------|
+| > 10 years | 30 days | Discovery (2001), RAM (2013) |
+| 5-10 years | 7 days | Albums 2016-2021 |
+| 1-5 years | 24 hours | Albums 2021-2025 |
+| < 1 year | 1 hour | Recent releases |
+| < 1 month | 15 minutes | Brand new releases (data in flux) |
+
+When no release date is available, services fall back to default TTLs:
+| Service | Default TTL |
+|---------|-------------|
+| MusicBrainz | 7 days |
+| Cover Art Archive | 7 days |
+| LRCLIB | 30 days |
+| Deezer / iTunes / Genius / TheAudioDB | 24 hours |
+| Last.fm / ListenBrainz | 1 hour |
 
 ### Deezer (no auth required)
 - `deezer_search` — Search tracks, albums, artists, playlists

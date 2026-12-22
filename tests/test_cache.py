@@ -5,7 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from groove_mcp.cache import Cache, cached_get
+from groove_mcp.cache import (
+    Cache,
+    cached_get,
+    compute_adaptive_ttl,
+    extract_release_date,
+)
 
 
 @pytest.fixture
@@ -134,3 +139,124 @@ async def test_cached_get_miss_then_hit(temp_cache):
 
     # Reset global cache
     cache_module._cache = None
+
+
+# --- Adaptive TTL tests ---
+
+
+def test_compute_adaptive_ttl_old_album():
+    """A 20+ year old album should get a very long TTL (30 days)."""
+    ttl = compute_adaptive_ttl("2001-03-12", default_ttl=86400)
+    assert ttl == 2592000  # 30 days
+
+
+def test_compute_adaptive_ttl_recent_album():
+    """A very recent album (< 1 month) should get a short TTL (15 min)."""
+    from datetime import datetime, timedelta, timezone
+
+    recent = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%Y-%m-%d")
+    ttl = compute_adaptive_ttl(recent, default_ttl=86400)
+    assert ttl == 900  # 15 minutes
+
+
+def test_compute_adaptive_ttl_last_year():
+    """An album from last year should get 1 hour TTL."""
+    from datetime import datetime, timedelta, timezone
+
+    last_year = (datetime.now(timezone.utc) - timedelta(days=200)).strftime("%Y-%m-%d")
+    ttl = compute_adaptive_ttl(last_year, default_ttl=86400)
+    assert ttl == 3600  # 1 hour
+
+
+def test_compute_adaptive_ttl_3_years():
+    """A 3-year-old album should get 24 hour TTL."""
+    from datetime import datetime, timedelta, timezone
+
+    three_years = (datetime.now(timezone.utc) - timedelta(days=3 * 365)).strftime(
+        "%Y-%m-%d"
+    )
+    ttl = compute_adaptive_ttl(three_years, default_ttl=86400)
+    assert ttl == 86400  # 24 hours
+
+
+def test_compute_adaptive_ttl_7_years():
+    """A 7-year-old album should get 7 day TTL."""
+    from datetime import datetime, timedelta, timezone
+
+    seven_years = (datetime.now(timezone.utc) - timedelta(days=7 * 365)).strftime(
+        "%Y-%m-%d"
+    )
+    ttl = compute_adaptive_ttl(seven_years, default_ttl=86400)
+    assert ttl == 604800  # 7 days
+
+
+def test_compute_adaptive_ttl_no_date():
+    """Without a release date, should fall back to default TTL."""
+    ttl = compute_adaptive_ttl(None, default_ttl=86400)
+    assert ttl == 86400
+
+
+def test_compute_adaptive_ttl_invalid_date():
+    """With an unparseable date, should fall back to default TTL."""
+    ttl = compute_adaptive_ttl("not-a-date", default_ttl=86400)
+    assert ttl == 86400
+
+
+def test_compute_adaptive_ttl_year_only():
+    """Should parse year-only dates."""
+    ttl = compute_adaptive_ttl("2001", default_ttl=86400)
+    assert ttl == 2592000  # 30 days (old content)
+
+
+def test_extract_release_date_direct():
+    """Should extract release_date from a flat dict."""
+    data = {"title": "Discovery", "release_date": "2001-03-12"}
+    assert extract_release_date(data) == "2001-03-12"
+
+
+def test_extract_release_date_nested():
+    """Should extract release_date from nested album object."""
+    data = {
+        "title": "One More Time",
+        "album": {"title": "Discovery", "release_date": "2001-03-12"},
+    }
+    assert extract_release_date(data) == "2001-03-12"
+
+
+def test_extract_release_date_itunes_format():
+    """Should extract releaseDate (iTunes camelCase)."""
+    data = {"trackName": "One More Time", "releaseDate": "2001-03-12T00:00:00Z"}
+    assert extract_release_date(data) == "2001-03-12T00:00:00Z"
+
+
+def test_extract_release_date_theaudiodb_format():
+    """Should extract intYearReleased (TheAudioDB format)."""
+    data = {"strAlbum": "Discovery", "intYearReleased": "2001"}
+    assert extract_release_date(data) == "2001"
+
+
+def test_extract_release_date_missing():
+    """Should return None when no date field is present."""
+    data = {"title": "Unknown", "artist": "Nobody"}
+    assert extract_release_date(data) is None
+
+
+def test_cache_set_with_adaptive_ttl(temp_cache):
+    """Cache.set should use adaptive TTL when release date is present."""
+    # Old album — should get 30 day TTL
+    old_data = {"title": "Discovery", "release_date": "2001-03-12"}
+    temp_cache.set("deezer", "/album/old", old_data)
+
+    # Verify it's cached (not expired)
+    result = temp_cache.get("deezer", "/album/old")
+    assert result is not None
+    assert result["title"] == "Discovery"
+
+
+def test_cache_set_without_date_uses_default(temp_cache):
+    """Cache.set without release date should use service default TTL."""
+    data = {"title": "Unknown"}
+    temp_cache.set("deezer", "/track/unknown", data)
+
+    result = temp_cache.get("deezer", "/track/unknown")
+    assert result is not None
