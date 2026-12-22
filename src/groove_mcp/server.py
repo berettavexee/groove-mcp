@@ -1,10 +1,13 @@
-"""groove-mcp — MCP server for music metadata search (Deezer & Last.fm)."""
+"""groove-mcp — MCP server for music metadata search.
+
+Sources: Deezer, Last.fm, MusicBrainz, Cover Art Archive, iTunes.
+"""
 
 import json
 
 from mcp.server.mcpserver import MCPServer
 
-from . import deezer, lastfm
+from . import coverart, deezer, itunes, lastfm, musicbrainz
 
 mcp = MCPServer("groove-mcp")
 
@@ -155,6 +158,197 @@ async def lastfm_similar_artists(artist: str, limit: int = 10) -> str:
     """
     result = await lastfm.get_similar_artists(artist, limit)
     return json.dumps(result, indent=2, default=str)
+
+
+# --- MusicBrainz tools (no auth required) ---
+
+
+@mcp.tool()
+async def musicbrainz_search_recordings(query: str, limit: int = 25) -> str:
+    """Search MusicBrainz for recordings (tracks).
+
+    Query syntax examples:
+      'recording:"One More Time" AND artist:"Daft Punk"'
+      'isrc:GBDUW0000053'
+
+    Args:
+        query: MusicBrainz query string.
+        limit: Maximum number of results (1-100).
+    """
+    result = await musicbrainz.search_recordings(query, limit)
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def musicbrainz_search_releases(query: str, limit: int = 25) -> str:
+    """Search MusicBrainz for releases (albums).
+
+    Args:
+        query: MusicBrainz query string.
+        limit: Maximum number of results (1-100).
+    """
+    result = await musicbrainz.search_releases(query, limit)
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def musicbrainz_search_artists(query: str, limit: int = 25) -> str:
+    """Search MusicBrainz for artists.
+
+    Args:
+        query: MusicBrainz query string.
+        limit: Maximum number of results (1-100).
+    """
+    result = await musicbrainz.search_artists(query, limit)
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def musicbrainz_recording_info(mbid: str) -> str:
+    """Get a MusicBrainz recording by MBID, with artists, releases and ISRCs.
+
+    Args:
+        mbid: MusicBrainz recording ID (UUID).
+    """
+    result = await musicbrainz.get_recording(
+        mbid, inc=["artists", "releases", "isrcs", "artist-credits"]
+    )
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def musicbrainz_release_info(mbid: str) -> str:
+    """Get a MusicBrainz release by MBID, with label, barcode, tracklist.
+
+    Args:
+        mbid: MusicBrainz release ID (UUID).
+    """
+    result = await musicbrainz.get_release(
+        mbid, inc=["artists", "labels", "recordings"]
+    )
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def musicbrainz_artist_info(mbid: str) -> str:
+    """Get a MusicBrainz artist by MBID.
+
+    Args:
+        mbid: MusicBrainz artist ID (UUID).
+    """
+    result = await musicbrainz.get_artist(mbid, inc=["aliases", "tags"])
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def musicbrainz_lookup_isrc(isrc: str) -> str:
+    """Find MusicBrainz recordings by ISRC code.
+
+    ISRC is the international standard recording code — useful for
+    cross-referencing Deezer/Spotify tracks with MusicBrainz data.
+
+    Args:
+        isrc: ISRC code (e.g. "GBDUW0000053").
+    """
+    result = await musicbrainz.get_release_by_isrc(isrc)
+    return json.dumps(result, indent=2, default=str)
+
+
+# --- Cover Art Archive tools (no auth required) ---
+
+
+@mcp.tool()
+async def coverart_get(release_mbid: str) -> str:
+    """Get all cover art images for a MusicBrainz release.
+
+    Args:
+        release_mbid: MusicBrainz release MBID (UUID).
+    """
+    result = await coverart.get_cover_art(release_mbid)
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def coverart_front_url(release_mbid: str, size: int = 500) -> str:
+    """Get the front cover image URL for a MusicBrainz release.
+
+    Args:
+        release_mbid: MusicBrainz release MBID (UUID).
+        size: Image size in pixels (250 or 500).
+    """
+    url = await coverart.get_cover_art_front(release_mbid, size)
+    return json.dumps({"url": url}, indent=2)
+
+
+# --- iTunes Search API tools (no auth required) ---
+
+
+@mcp.tool()
+async def itunes_search_tracks(query: str, limit: int = 25, country: str = "US") -> str:
+    """Search iTunes for tracks. Returns previews, prices, genres.
+
+    Args:
+        query: Search query string.
+        limit: Maximum number of results (1-200).
+        country: ISO country code (e.g. "US", "FR", "GB").
+    """
+    result = await itunes.search_tracks(query, limit, country)
+    return json.dumps([t.model_dump() for t in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def itunes_search_albums(query: str, limit: int = 25, country: str = "US") -> str:
+    """Search iTunes for albums.
+
+    Args:
+        query: Search query string.
+        limit: Maximum number of results (1-200).
+        country: ISO country code (e.g. "US", "FR", "GB").
+    """
+    result = await itunes.search_albums(query, limit, country)
+    return json.dumps([a.model_dump() for a in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def itunes_search_artists(
+    query: str, limit: int = 25, country: str = "US"
+) -> str:
+    """Search iTunes for artists.
+
+    Args:
+        query: Search query string.
+        limit: Maximum number of results (1-200).
+        country: ISO country code (e.g. "US", "FR", "GB").
+    """
+    result = await itunes.search_artists(query, limit, country)
+    return json.dumps([a.model_dump() for a in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def itunes_album_tracks(album_id: int, country: str = "US") -> str:
+    """Get all tracks from an iTunes album.
+
+    Args:
+        album_id: iTunes album (collection) ID.
+        country: ISO country code (e.g. "US", "FR", "GB").
+    """
+    result = await itunes.get_album_tracks(album_id, country)
+    return json.dumps([t.model_dump() for t in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def itunes_artist_albums(
+    artist_id: int, limit: int = 25, country: str = "US"
+) -> str:
+    """Get all albums from an iTunes artist.
+
+    Args:
+        artist_id: iTunes artist ID.
+        limit: Maximum number of albums.
+        country: ISO country code (e.g. "US", "FR", "GB").
+    """
+    result = await itunes.get_artist_albums(artist_id, limit, country)
+    return json.dumps([a.model_dump() for a in result], indent=2, default=str)
 
 
 def main() -> None:

@@ -1,6 +1,6 @@
 # groove-mcp
 
-MCP (Model Context Protocol) server for music metadata search — **Deezer** & **Last.fm**.
+MCP (Model Context Protocol) server for music metadata search — **Deezer**, **Last.fm**, **MusicBrainz**, **Cover Art Archive** & **iTunes**.
 
 Exposes read-only music metadata tools to any MCP-compatible AI assistant (Claude Desktop, Vibe, etc.).
 
@@ -19,6 +19,22 @@ Exposes read-only music metadata tools to any MCP-compatible AI assistant (Claud
 - `lastfm_artist_info` — Bio, tags, similar artists, stats
 - `lastfm_album_info` — Tags, wiki, tracklist, stats
 - `lastfm_similar_tracks` / `lastfm_similar_artists` — Discover similar music
+
+### MusicBrainz (no auth required, 1 req/s rate limit)
+- `musicbrainz_search_recordings` / `musicbrainz_search_releases` / `musicbrainz_search_artists` — Search
+- `musicbrainz_recording_info` — MBID, ISRCs, artist credits, releases
+- `musicbrainz_release_info` — Label, barcode, country, tracklist
+- `musicbrainz_artist_info` — Bio, aliases, tags, life span
+- `musicbrainz_lookup_isrc` — Cross-reference tracks by ISRC code
+
+### Cover Art Archive (no auth required)
+- `coverart_get` — All cover images for a release (front, back, booklet...)
+- `coverart_front_url` — Direct URL to front cover (250px or 500px)
+
+### iTunes Search API (no auth required)
+- `itunes_search_tracks` / `itunes_search_albums` / `itunes_search_artists` — Search
+- `itunes_album_tracks` — All tracks from an album
+- `itunes_artist_albums` — All albums from an artist
 
 ## Installation
 
