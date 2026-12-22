@@ -9,6 +9,7 @@ API docs: https://docs.genius.com/
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from .cache import cached_get
 from .config import settings
 
 GENIUS_API_BASE = "https://api.genius.com"
@@ -85,19 +86,26 @@ def _headers() -> dict:
 
 
 async def _get(endpoint: str, params: dict | None = None) -> dict:
-    """Make a GET request to the Genius API."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            f"{GENIUS_API_BASE}{endpoint}",
-            params=params,
-            headers=_headers(),
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        meta = data.get("meta", {})
-        if meta.get("status") not in (200, None):
-            raise ValueError(f"Genius API error: {meta.get('message', 'Unknown')}")
-        return data.get("response", data)
+    """Make a GET request to the Genius API (with caching)."""
+
+    async def _fetch() -> dict:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{GENIUS_API_BASE}{endpoint}",
+                params=params,
+                headers=_headers(),
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            meta = data.get("meta", {})
+            if meta.get("status") not in (200, None):
+                raise ValueError(f"Genius API error: {meta.get('message', 'Unknown')}")
+            return data.get("response", data)
+
+    if not settings.cache_enabled:
+        return await _fetch()
+
+    return await cached_get("genius", endpoint, params, _fetch)
 
 
 async def search_songs(query: str, limit: int = 10) -> list[GeniusSong]:

@@ -7,6 +7,7 @@ API docs: https://www.last.fm/api
 import httpx
 from pydantic import BaseModel
 
+from .cache import cached_get
 from .config import settings
 
 LASTFM_API_BASE = "https://ws.audioscrobbler.com/2.0"
@@ -52,7 +53,7 @@ class LastfmAlbum(BaseModel):
 
 
 async def _get(method: str, params: dict) -> dict:
-    """Make a GET request to the Last.fm API."""
+    """Make a GET request to the Last.fm API (with caching)."""
     if not settings.lastfm_api_key:
         raise ValueError(
             "LASTFM_API_KEY is not set. Get one at https://www.last.fm/api/account/create"
@@ -65,15 +66,23 @@ async def _get(method: str, params: dict) -> dict:
         **params,
     }
 
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(LASTFM_API_BASE, params=params)
-        resp.raise_for_status()
-        data = resp.json()
-        if "error" in data:
-            raise ValueError(
-                f"Last.fm API error {data['error']}: {data.get('message')}"
-            )
-        return data
+    async def _fetch() -> dict:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(LASTFM_API_BASE, params=params)
+            resp.raise_for_status()
+            data = resp.json()
+            if "error" in data:
+                raise ValueError(
+                    f"Last.fm API error {data['error']}: {data.get('message')}"
+                )
+            return data
+
+    if not settings.cache_enabled:
+        return await _fetch()
+
+    # Don't cache the API key in the cache key
+    cache_params = {k: v for k, v in params.items() if k != "api_key"}
+    return await cached_get("lastfm", method, cache_params, _fetch)
 
 
 async def search_tracks(query: str, limit: int = 25) -> dict:

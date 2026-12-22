@@ -10,6 +10,7 @@ Get a free API key at: https://www.theaudiodb.com/
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from .cache import cached_get
 from .config import settings
 
 AUDIODB_API_BASE = "https://www.theaudiodb.com/api/v1/json"
@@ -83,12 +84,20 @@ def _api_key() -> str:
 
 
 async def _get(endpoint: str) -> dict:
-    """Make a GET request to TheAudioDB API."""
+    """Make a GET request to TheAudioDB API (with caching)."""
     key = _api_key()
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{AUDIODB_API_BASE}/{key}/{endpoint}")
-        resp.raise_for_status()
-        return resp.json()
+    full_endpoint = f"{key}/{endpoint}"
+
+    async def _fetch() -> dict:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(f"{AUDIODB_API_BASE}/{full_endpoint}")
+            resp.raise_for_status()
+            return resp.json()
+
+    if not settings.cache_enabled:
+        return await _fetch()
+
+    return await cached_get("theaudiodb", endpoint, None, _fetch)
 
 
 async def search_artists(query: str) -> list[AudioDBArtist]:

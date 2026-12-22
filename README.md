@@ -4,7 +4,27 @@ MCP (Model Context Protocol) server for music metadata search — **Deezer**, **
 
 Exposes read-only music metadata tools to any MCP-compatible AI assistant (Claude Desktop, Vibe, etc.).
 
+Includes a **SQLite cache** to reduce latency, respect rate limits, and enable offline access to previously fetched data.
+
 ## Features
+
+### Cache (SQLite)
+- `cache_stats` — View cache statistics (entries, size, by service)
+- `cache_clear` — Clear cache entries (all or by service)
+- `cache_clear_expired` — Remove expired entries only
+
+All API responses are automatically cached with per-service TTLs:
+| Service | TTL | Reason |
+|---------|-----|--------|
+| MusicBrainz | 7 days | Stable metadata, 1 req/s rate limit |
+| Cover Art Archive | 7 days | Stable images |
+| LRCLIB | 30 days | Lyrics rarely change |
+| Deezer | 24 hours | Semi-stable metadata |
+| iTunes | 24 hours | Semi-stable metadata |
+| Genius | 24 hours | Semi-stable metadata |
+| TheAudioDB | 24 hours | Semi-stable metadata |
+| Last.fm | 1 hour | Dynamic stats |
+| ListenBrainz | 1 hour | Dynamic stats |
 
 ### Deezer (no auth required)
 - `deezer_search` — Search tracks, albums, artists, playlists
@@ -93,6 +113,10 @@ GENIUS_ACCESS_TOKEN=your_token_here
 # TheAudioDB — free key required
 # Get a key at https://www.theaudiodb.com/
 THEAUDIODB_API_KEY=your_key_here
+
+# Cache — optional, defaults shown
+CACHE_DB_PATH=~/.cache/groove-mcp/cache.db
+CACHE_ENABLED=true
 ```
 
 Deezer, MusicBrainz, Cover Art Archive, iTunes, LRCLIB and most ListenBrainz endpoints work without any configuration. TheAudioDB works with the public test key `123` if no key is provided.

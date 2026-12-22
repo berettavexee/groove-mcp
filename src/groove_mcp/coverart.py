@@ -8,6 +8,9 @@ API docs: https://coverartarchive.org/
 import httpx
 from pydantic import BaseModel
 
+from .cache import cached_get
+from .config import settings
+
 CAA_BASE = "https://coverartarchive.org"
 USER_AGENT = "groove-mcp/0.1.0 (https://github.com/berettavexee/groove-mcp)"
 
@@ -27,20 +30,30 @@ class CoverArtRelease(BaseModel):
 
 
 async def get_cover_art(release_mbid: str) -> CoverArtRelease:
-    """Get all cover art images for a MusicBrainz release.
+    """Get all cover art images for a MusicBrainz release (with caching).
 
     Args:
         release_mbid: MusicBrainz release MBID.
     """
-    headers = {"User-Agent": USER_AGENT}
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{CAA_BASE}/release/{release_mbid}", headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
-        return CoverArtRelease(
-            release=data["release"],
-            images=[CoverArtImage(**img) for img in data["images"]],
-        )
+
+    async def _fetch() -> dict:
+        headers = {"User-Agent": USER_AGENT}
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{CAA_BASE}/release/{release_mbid}", headers=headers
+            )
+            resp.raise_for_status()
+            return resp.json()
+
+    if not settings.cache_enabled:
+        data = await _fetch()
+    else:
+        data = await cached_get("coverart", f"/release/{release_mbid}", None, _fetch)
+
+    return CoverArtRelease(
+        release=data["release"],
+        images=[CoverArtImage(**img) for img in data["images"]],
+    )
 
 
 async def get_cover_art_front(release_mbid: str, size: int = 500) -> str:
@@ -58,19 +71,29 @@ async def get_cover_art_front(release_mbid: str, size: int = 500) -> str:
 
 
 async def get_cover_art_by_release_group(release_group_mbid: str) -> CoverArtRelease:
-    """Get cover art for a release group (all versions of an album).
+    """Get cover art for a release group (all versions of an album, with caching).
 
     Args:
         release_group_mbid: MusicBrainz release group MBID.
     """
-    headers = {"User-Agent": USER_AGENT}
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            f"{CAA_BASE}/release-group/{release_group_mbid}", headers=headers
+
+    async def _fetch() -> dict:
+        headers = {"User-Agent": USER_AGENT}
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{CAA_BASE}/release-group/{release_group_mbid}", headers=headers
+            )
+            resp.raise_for_status()
+            return resp.json()
+
+    if not settings.cache_enabled:
+        data = await _fetch()
+    else:
+        data = await cached_get(
+            "coverart", f"/release-group/{release_group_mbid}", None, _fetch
         )
-        resp.raise_for_status()
-        data = resp.json()
-        return CoverArtRelease(
-            release=data["release"],
-            images=[CoverArtImage(**img) for img in data["images"]],
-        )
+
+    return CoverArtRelease(
+        release=data["release"],
+        images=[CoverArtImage(**img) for img in data["images"]],
+    )

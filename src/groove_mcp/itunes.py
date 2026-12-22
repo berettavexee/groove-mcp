@@ -8,6 +8,9 @@ import httpx
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
+from .cache import cached_get
+from .config import settings
+
 ITUNES_SEARCH_BASE = "https://itunes.apple.com"
 
 
@@ -66,30 +69,42 @@ class ITunesSearchResult(ITunesBase):
 async def _search(
     term: str, entity: str, limit: int = 25, country: str = "US"
 ) -> ITunesSearchResult:
-    """Make a search request to the iTunes API."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            f"{ITUNES_SEARCH_BASE}/search",
-            params={
-                "term": term,
-                "entity": entity,
-                "limit": min(limit, 200),
-                "country": country,
-            },
-        )
-        resp.raise_for_status()
-        return ITunesSearchResult(**resp.json())
+    """Make a search request to the iTunes API (with caching)."""
+    params = {
+        "term": term,
+        "entity": entity,
+        "limit": min(limit, 200),
+        "country": country,
+    }
+
+    async def _fetch() -> dict:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(f"{ITUNES_SEARCH_BASE}/search", params=params)
+            resp.raise_for_status()
+            return resp.json()
+
+    if not settings.cache_enabled:
+        return ITunesSearchResult(**await _fetch())
+
+    data = await cached_get("itunes", "/search", params, _fetch)
+    return ITunesSearchResult(**data)
 
 
 async def _lookup(id_: int, entity: str, country: str = "US") -> ITunesSearchResult:
-    """Make a lookup request to the iTunes API."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            f"{ITUNES_SEARCH_BASE}/lookup",
-            params={"id": id_, "entity": entity, "country": country},
-        )
-        resp.raise_for_status()
-        return ITunesSearchResult(**resp.json())
+    """Make a lookup request to the iTunes API (with caching)."""
+    params = {"id": id_, "entity": entity, "country": country}
+
+    async def _fetch() -> dict:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(f"{ITUNES_SEARCH_BASE}/lookup", params=params)
+            resp.raise_for_status()
+            return resp.json()
+
+    if not settings.cache_enabled:
+        return ITunesSearchResult(**await _fetch())
+
+    data = await cached_get("itunes", "/lookup", params, _fetch)
+    return ITunesSearchResult(**data)
 
 
 async def search_tracks(

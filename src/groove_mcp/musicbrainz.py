@@ -8,6 +8,9 @@ API docs: https://musicbrainz.org/doc/MusicBrainz_API
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from .cache import cached_get
+from .config import settings
+
 MUSICBRAINZ_API_BASE = "https://musicbrainz.org/ws/2"
 USER_AGENT = "groove-mcp/0.1.0 (https://github.com/berettavexee/groove-mcp)"
 
@@ -83,20 +86,28 @@ class MusicBrainzSearchResult(MusicBrainzBase):
 async def _get(
     entity: str, mbid: str | None = None, params: dict | None = None
 ) -> dict:
-    """Make a GET request to the MusicBrainz API."""
+    """Make a GET request to the MusicBrainz API (with caching)."""
     url = f"{MUSICBRAINZ_API_BASE}/{entity}"
     if mbid:
         url = f"{url}/{mbid}"
 
-    headers = {"User-Agent": USER_AGENT}
-    default_params = {"fmt": "json"}
-    if params:
-        default_params.update(params)
+    cache_params = {"entity": entity, "mbid": mbid, **(params or {})}
 
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(url, params=default_params, headers=headers)
-        resp.raise_for_status()
-        return resp.json()
+    async def _fetch() -> dict:
+        headers = {"User-Agent": USER_AGENT}
+        default_params = {"fmt": "json"}
+        if params:
+            default_params.update(params)
+
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(url, params=default_params, headers=headers)
+            resp.raise_for_status()
+            return resp.json()
+
+    if not settings.cache_enabled:
+        return await _fetch()
+
+    return await cached_get("musicbrainz", url, cache_params, _fetch)
 
 
 async def search_recordings(query: str, limit: int = 25) -> MusicBrainzSearchResult:

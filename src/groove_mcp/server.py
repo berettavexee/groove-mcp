@@ -9,6 +9,7 @@ import json
 from mcp.server.mcpserver import MCPServer
 
 from . import (
+    cache,
     coverart,
     deezer,
     genius,
@@ -658,6 +659,45 @@ async def theaudiodb_search_tracks(query: str, artist: str | None = None) -> str
     """
     result = await theaudiodb.search_tracks(query, artist)
     return json.dumps([t.model_dump() for t in result], indent=2, default=str)
+
+
+# --- Cache management tools ---
+
+
+@mcp.tool()
+async def cache_stats() -> str:
+    """Get cache statistics: total entries, size, breakdown by service."""
+    c = cache.get_cache()
+    stats = c.stats()
+    return json.dumps(stats, indent=2, default=str)
+
+
+@mcp.tool()
+async def cache_clear(service: str | None = None) -> str:
+    """Clear cache entries. Optionally filter by service name.
+
+    Args:
+        service: Optional service name (e.g. "deezer", "musicbrainz").
+                 If not provided, clears ALL cache entries.
+    """
+    c = cache.get_cache()
+    count = c.clear(service)
+    msg = f"Cleared {count} entries"
+    if service:
+        msg += f" for service '{service}'"
+    else:
+        msg += " (all services)"
+    return json.dumps({"message": msg, "deleted": count}, indent=2)
+
+
+@mcp.tool()
+async def cache_clear_expired() -> str:
+    """Remove all expired cache entries."""
+    c = cache.get_cache()
+    count = c.clear_expired()
+    return json.dumps(
+        {"message": f"Removed {count} expired entries", "deleted": count}, indent=2
+    )
 
 
 def main() -> None:

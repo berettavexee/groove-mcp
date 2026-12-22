@@ -9,6 +9,9 @@ API docs: https://lrclib.net/docs
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from .cache import cached_get
+from .config import settings
+
 LRCLIB_API_BASE = "https://lrclib.net/api"
 
 
@@ -32,11 +35,18 @@ class LRCLIBSearchResult(LRCLIBBase):
 
 
 async def _get(endpoint: str, params: dict | None = None) -> dict | list:
-    """Make a GET request to the LRCLIB API."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{LRCLIB_API_BASE}{endpoint}", params=params)
-        resp.raise_for_status()
-        return resp.json()
+    """Make a GET request to the LRCLIB API (with caching)."""
+
+    async def _fetch() -> dict | list:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(f"{LRCLIB_API_BASE}{endpoint}", params=params)
+            resp.raise_for_status()
+            return resp.json()
+
+    if not settings.cache_enabled:
+        return await _fetch()
+
+    return await cached_get("lrclib", endpoint, params, _fetch)
 
 
 async def search_lyrics(

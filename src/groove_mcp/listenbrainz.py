@@ -14,6 +14,7 @@ API docs: https://listenbrainz.readthedocs.io/
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from .cache import cached_get
 from .config import settings
 
 LISTENBRAINZ_API_BASE = "https://api.listenbrainz.org/1"
@@ -64,15 +65,23 @@ class ListenBrainzMetadata(ListenBrainzBase):
 async def _get(
     endpoint: str, params: dict | None = None, base: str = LISTENBRAINZ_API_BASE
 ) -> dict:
-    """Make a GET request to the ListenBrainz API."""
-    headers = {}
-    if settings.listenbrainz_token:
-        headers["Authorization"] = f"Token {settings.listenbrainz_token}"
+    """Make a GET request to the ListenBrainz API (with caching)."""
 
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{base}{endpoint}", params=params, headers=headers)
-        resp.raise_for_status()
-        return resp.json()
+    async def _fetch() -> dict:
+        headers = {}
+        if settings.listenbrainz_token:
+            headers["Authorization"] = f"Token {settings.listenbrainz_token}"
+
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(f"{base}{endpoint}", params=params, headers=headers)
+            resp.raise_for_status()
+            return resp.json()
+
+    if not settings.cache_enabled:
+        return await _fetch()
+
+    service = "listenbrainz_labs" if "labs" in base else "listenbrainz"
+    return await cached_get(service, endpoint, params, _fetch)
 
 
 # --- User stats ---

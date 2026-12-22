@@ -7,6 +7,9 @@ API docs: https://developers.deezer.com/api
 import httpx
 from pydantic import BaseModel
 
+from .cache import cached_get
+from .config import settings
+
 DEEZER_API_BASE = "https://api.deezer.com"
 
 
@@ -63,11 +66,19 @@ class DeezerSearchResult(BaseModel):
 
 
 async def _get(path: str, params: dict | None = None) -> dict:
-    """Make a GET request to the Deezer API."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{DEEZER_API_BASE}{path}", params=params)
-        resp.raise_for_status()
-        return resp.json()
+    """Make a GET request to the Deezer API (with caching)."""
+    url = f"{DEEZER_API_BASE}{path}"
+
+    async def _fetch() -> dict:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(url, params=params)
+            resp.raise_for_status()
+            return resp.json()
+
+    if not settings.cache_enabled:
+        return await _fetch()
+
+    return await cached_get("deezer", path, params, _fetch)
 
 
 async def search(
