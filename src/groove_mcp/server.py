@@ -1,13 +1,13 @@
 """groove-mcp — MCP server for music metadata search.
 
-Sources: Deezer, Last.fm, MusicBrainz, Cover Art Archive, iTunes.
+Sources: Deezer, Last.fm, ListenBrainz, MusicBrainz, Cover Art Archive, iTunes.
 """
 
 import json
 
 from mcp.server.mcpserver import MCPServer
 
-from . import coverart, deezer, itunes, lastfm, musicbrainz
+from . import coverart, deezer, itunes, lastfm, listenbrainz, musicbrainz
 
 mcp = MCPServer("groove-mcp")
 
@@ -349,6 +349,125 @@ async def itunes_artist_albums(
     """
     result = await itunes.get_artist_albums(artist_id, limit, country)
     return json.dumps([a.model_dump() for a in result], indent=2, default=str)
+
+
+# --- ListenBrainz tools (free, open source — MetaBrainz Foundation) ---
+
+
+@mcp.tool()
+async def listenbrainz_user_stats(username: str) -> str:
+    """Get listening stats for a ListenBrainz user: total listens, top artists, top tracks.
+
+    Args:
+        username: ListenBrainz username.
+    """
+    result = await listenbrainz.get_user_stats(username)
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def listenbrainz_user_top_artists(
+    username: str, limit: int = 10, time_range: str = "all_time"
+) -> str:
+    """Get a ListenBrainz user's top artists.
+
+    Args:
+        username: ListenBrainz username.
+        limit: Maximum number of artists (max 100).
+        time_range: "this_week", "this_month", "this_year", "all_time".
+    """
+    result = await listenbrainz.get_user_top_artists(username, limit, time_range)
+    return json.dumps([a.model_dump() for a in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def listenbrainz_user_top_tracks(
+    username: str, limit: int = 10, time_range: str = "all_time"
+) -> str:
+    """Get a ListenBrainz user's top tracks.
+
+    Args:
+        username: ListenBrainz username.
+        limit: Maximum number of tracks (max 100).
+        time_range: "this_week", "this_month", "this_year", "all_time".
+    """
+    result = await listenbrainz.get_user_top_tracks(username, limit, time_range)
+    return json.dumps([r.model_dump() for r in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def listenbrainz_user_playing_now(username: str) -> str:
+    """Get what a ListenBrainz user is currently listening to.
+
+    Args:
+        username: ListenBrainz username.
+    """
+    result = await listenbrainz.get_user_listening_now(username)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def listenbrainz_user_recent_listens(username: str, limit: int = 10) -> str:
+    """Get a ListenBrainz user's recent listening history.
+
+    Args:
+        username: ListenBrainz username.
+        limit: Maximum number of listens (max 100).
+    """
+    result = await listenbrainz.get_user_recent_listens(username, limit)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def listenbrainz_sitewide_top_artists(
+    limit: int = 10, time_range: str = "this_week"
+) -> str:
+    """Get the most listened artists across all of ListenBrainz.
+
+    Args:
+        limit: Maximum number of artists (max 100).
+        time_range: "this_week", "this_month", "this_year", "all_time".
+    """
+    result = await listenbrainz.get_sitewide_top_artists(limit, time_range)
+    return json.dumps([a.model_dump() for a in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def listenbrainz_sitewide_top_tracks(
+    limit: int = 10, time_range: str = "this_week"
+) -> str:
+    """Get the most listened tracks across all of ListenBrainz.
+
+    Args:
+        limit: Maximum number of tracks (max 100).
+        time_range: "this_week", "this_month", "this_year", "all_time".
+    """
+    result = await listenbrainz.get_sitewide_top_tracks(limit, time_range)
+    return json.dumps([r.model_dump() for r in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def listenbrainz_metadata_lookup(recording_name: str, artist_name: str) -> str:
+    """Look up MusicBrainz metadata (MBIDs, tags) for a recording on ListenBrainz.
+
+    Args:
+        recording_name: Name of the recording/track.
+        artist_name: Name of the artist.
+    """
+    result = await listenbrainz.get_metadata_for_recording(recording_name, artist_name)
+    return json.dumps([m.model_dump() for m in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def listenbrainz_search_recordings(query: str, limit: int = 10) -> str:
+    """Search for recordings using ListenBrainz Labs fuzzy search (MusicBrainz data).
+
+    Args:
+        query: Search query (e.g. "Daft Punk One More Time").
+        limit: Maximum number of results.
+    """
+    result = await listenbrainz.search_recordings(query, limit)
+    return json.dumps(result, indent=2, default=str)
 
 
 def main() -> None:
