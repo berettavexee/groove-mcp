@@ -1,13 +1,24 @@
 """groove-mcp — MCP server for music metadata search.
 
-Sources: Deezer, Last.fm, ListenBrainz, MusicBrainz, Cover Art Archive, iTunes.
+Sources: Deezer, Last.fm, ListenBrainz, MusicBrainz, Cover Art Archive,
+iTunes, Genius, LRCLIB, TheAudioDB.
 """
 
 import json
 
 from mcp.server.mcpserver import MCPServer
 
-from . import coverart, deezer, itunes, lastfm, listenbrainz, musicbrainz
+from . import (
+    coverart,
+    deezer,
+    genius,
+    itunes,
+    lastfm,
+    listenbrainz,
+    lrclib,
+    musicbrainz,
+    theaudiodb,
+)
 
 mcp = MCPServer("groove-mcp")
 
@@ -468,6 +479,185 @@ async def listenbrainz_search_recordings(query: str, limit: int = 10) -> str:
     """
     result = await listenbrainz.search_recordings(query, limit)
     return json.dumps(result, indent=2, default=str)
+
+
+# --- Genius tools (free, optional auth for higher rate limits) ---
+
+
+@mcp.tool()
+async def genius_search_songs(query: str, limit: int = 10) -> str:
+    """Search Genius for songs. Returns lyrics URLs, annotations count, artist info.
+
+    Args:
+        query: Search query (e.g. "Daft Punk One More Time").
+        limit: Maximum number of results (max 20).
+    """
+    result = await genius.search_songs(query, limit)
+    return json.dumps([s.model_dump() for s in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def genius_song_info(song_id: int) -> str:
+    """Get detailed Genius song info: title, artist, album, release date, lyrics state.
+
+    Args:
+        song_id: Genius song ID.
+    """
+    result = await genius.get_song(song_id)
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def genius_song_annotations(song_id: int) -> str:
+    """Get annotations (explanations) for a Genius song.
+
+    Args:
+        song_id: Genius song ID.
+    """
+    result = await genius.get_song_annotations(song_id)
+    return json.dumps([a.model_dump() for a in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def genius_artist_info(artist_id: int) -> str:
+    """Get Genius artist info: bio, social links, followers.
+
+    Args:
+        artist_id: Genius artist ID.
+    """
+    result = await genius.get_artist(artist_id)
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def genius_artist_songs(
+    artist_id: int, limit: int = 20, sort: str = "popularity"
+) -> str:
+    """Get songs by a Genius artist.
+
+    Args:
+        artist_id: Genius artist ID.
+        limit: Maximum number of songs (max 50).
+        sort: "popularity", "title", or "release_date".
+    """
+    result = await genius.get_artist_songs(artist_id, limit, sort)
+    return json.dumps([s.model_dump() for s in result], indent=2, default=str)
+
+
+# --- LRCLIB tools (free, no auth required) ---
+
+
+@mcp.tool()
+async def lrclib_search_lyrics(
+    query: str,
+    artist_name: str | None = None,
+    album_name: str | None = None,
+    limit: int = 10,
+) -> str:
+    """Search LRCLIB for synchronized (LRC) and plain-text lyrics.
+
+    Args:
+        query: Track name or search query.
+        artist_name: Optional artist name filter.
+        album_name: Optional album name filter.
+        limit: Maximum number of results.
+    """
+    result = await lrclib.search_lyrics(query, artist_name, album_name, limit)
+    return json.dumps([t.model_dump() for t in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def lrclib_get_lyrics(
+    track_name: str,
+    artist_name: str,
+    album_name: str | None = None,
+    duration: int | None = None,
+) -> str:
+    """Get synchronized (LRC) and plain-text lyrics for a specific track.
+
+    Args:
+        track_name: Name of the track.
+        artist_name: Name of the artist.
+        album_name: Optional album name for better matching.
+        duration: Optional track duration in seconds for better matching.
+    """
+    result = await lrclib.get_lyrics(track_name, artist_name, album_name, duration)
+    if result is None:
+        return json.dumps({"error": "Lyrics not found"}, indent=2)
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+# --- TheAudioDB tools (free API key required) ---
+
+
+@mcp.tool()
+async def theaudiodb_search_artists(query: str) -> str:
+    """Search TheAudioDB for artists. Returns bio, genre, artwork, social links.
+
+    Args:
+        query: Artist name to search.
+    """
+    result = await theaudiodb.search_artists(query)
+    return json.dumps([a.model_dump() for a in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def theaudiodb_artist_info(artist_id: str) -> str:
+    """Get detailed TheAudioDB artist info: bio, genre, country, artwork URLs.
+
+    Args:
+        artist_id: TheAudioDB artist ID.
+    """
+    result = await theaudiodb.get_artist(artist_id)
+    if result is None:
+        return json.dumps({"error": "Artist not found"}, indent=2)
+    return json.dumps(result.model_dump(), indent=2, default=str)
+
+
+@mcp.tool()
+async def theaudiodb_artist_albums(artist_id: str) -> str:
+    """Get all albums by a TheAudioDB artist.
+
+    Args:
+        artist_id: TheAudioDB artist ID.
+    """
+    result = await theaudiodb.get_artist_albums(artist_id)
+    return json.dumps([a.model_dump() for a in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def theaudiodb_search_albums(query: str, artist: str | None = None) -> str:
+    """Search TheAudioDB for albums.
+
+    Args:
+        query: Album name to search.
+        artist: Optional artist name filter.
+    """
+    result = await theaudiodb.search_albums(query, artist)
+    return json.dumps([a.model_dump() for a in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def theaudiodb_album_tracks(album_id: str) -> str:
+    """Get all tracks from a TheAudioDB album.
+
+    Args:
+        album_id: TheAudioDB album ID.
+    """
+    result = await theaudiodb.get_album_tracks(album_id)
+    return json.dumps([t.model_dump() for t in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def theaudiodb_search_tracks(query: str, artist: str | None = None) -> str:
+    """Search TheAudioDB for tracks. Returns duration, music video URLs.
+
+    Args:
+        query: Track name to search.
+        artist: Optional artist name filter.
+    """
+    result = await theaudiodb.search_tracks(query, artist)
+    return json.dumps([t.model_dump() for t in result], indent=2, default=str)
 
 
 def main() -> None:

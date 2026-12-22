@@ -1,6 +1,6 @@
 # groove-mcp
 
-MCP (Model Context Protocol) server for music metadata search — **Deezer**, **Last.fm**, **ListenBrainz**, **MusicBrainz**, **Cover Art Archive** & **iTunes**.
+MCP (Model Context Protocol) server for music metadata search — **Deezer**, **Last.fm**, **ListenBrainz**, **MusicBrainz**, **Cover Art Archive**, **iTunes**, **Genius**, **LRCLIB** & **TheAudioDB**.
 
 Exposes read-only music metadata tools to any MCP-compatible AI assistant (Claude Desktop, Vibe, etc.).
 
@@ -45,6 +45,25 @@ Exposes read-only music metadata tools to any MCP-compatible AI assistant (Claud
 - `itunes_album_tracks` — All tracks from an album
 - `itunes_artist_albums` — All albums from an artist
 
+### Genius (free, optional auth for higher rate limits)
+- `genius_search_songs` — Search songs, returns lyrics URLs and annotation counts
+- `genius_song_info` — Title, artist, album, release date, lyrics state
+- `genius_song_annotations` — Annotations and explanations for a song
+- `genius_artist_info` — Bio, social links, followers
+- `genius_artist_songs` — Songs by an artist (sortable by popularity/title/date)
+
+### LRCLIB (free, no auth required)
+- `lrclib_search_lyrics` — Search synchronized (LRC) and plain-text lyrics
+- `lrclib_get_lyrics` — Get lyrics for a specific track (with optional duration matching)
+
+### TheAudioDB (free API key required)
+- `theaudiodb_search_artists` — Bio, genre, country, artwork URLs
+- `theaudiodb_artist_info` — Detailed artist info with biography
+- `theaudiodb_artist_albums` — All albums by an artist
+- `theaudiodb_search_albums` — Search albums with artwork
+- `theaudiodb_album_tracks` — Tracklist with durations and music video URLs
+- `theaudiodb_search_tracks` — Search tracks with video links
+
 ## Installation
 
 ```bash
@@ -66,9 +85,17 @@ LASTFM_API_SECRET=your_api_secret_here
 # ListenBrainz — optional, for authenticated endpoints
 # Get a token at https://listenbrainz.org/settings/
 LISTENBRAINZ_TOKEN=your_token_here
+
+# Genius — optional, raises rate limits
+# Get a token at https://genius.com/api-clients
+GENIUS_ACCESS_TOKEN=your_token_here
+
+# TheAudioDB — free key required
+# Get a key at https://www.theaudiodb.com/
+THEAUDIODB_API_KEY=your_key_here
 ```
 
-Deezer, MusicBrainz, Cover Art Archive, iTunes and most ListenBrainz endpoints work without any configuration.
+Deezer, MusicBrainz, Cover Art Archive, iTunes, LRCLIB and most ListenBrainz endpoints work without any configuration. TheAudioDB works with the public test key `123` if no key is provided.
 
 ## Usage with Claude Desktop
 
