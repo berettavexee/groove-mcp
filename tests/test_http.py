@@ -57,7 +57,16 @@ async def test_timeouts_are_retried_then_reported(api, client):
     with pytest.raises(UpstreamUnavailableError, match="Example timed out"):
         await client.get("/item")
     assert len(api.requests) == MAX_ATTEMPTS
-    assert api.sleeps == [1.0, 2.0]
+    assert api.sleeps == [1.0, 2.0, 4.0]
+
+
+async def test_retries_stop_when_the_time_is_up(api, client, monkeypatch):
+    monkeypatch.setattr("groove_mcp.http.RETRY_BUDGET", 0.5)
+    api.add(URL, status=503)
+
+    with pytest.raises(UpstreamUnavailableError):
+        await client.get("/item")
+    assert len(api.requests) == 1
 
 
 @pytest.mark.parametrize(

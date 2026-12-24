@@ -1,0 +1,57 @@
+{
+ "meta": {
+  "status": 200
+ },
+ "response": {
+  "hits": [
+   {
+    "type": "song",
+    "result": {
+     "id": 71255,
+     "title": "One More Time",
+     "full_title": "One More Time by Daft Punk (Ft. Romanthony)",
+     "url": "https://genius.com/Daft-punk-one-more-time-lyrics",
+     "song_art_image_url": "https://images.genius.com/4990083e3eacb207d17fc04ece010e1f.1000x1000x1.png",
+     "artist_names": "Daft Punk (Ft. Romanthony)",
+     "release_date_for_display": "November 13, 2000",
+     "lyrics_state": "complete",
+     "annotation_count": 3,
+     "pyongs_count": 46,
+     "primary_artist": {
+      "id": 13585,
+      "name": "Daft Punk",
+      "url": "https://genius.com/artists/Daft-punk"
+     },
+     "featured_artists": [
+      {
+       "id": 51515,
+       "name": "Romanthony",
+       "url": "https://genius.com/artists/Romanthony"
+      }
+     ]
+    }
+   },
+   {
+    "type": "song",
+    "result": {
+     "id": 6546918,
+     "title": "Daft Punk - One More Time (Türkçe Çeviri)",
+     "full_title": "Daft Punk - One More Time (Türkçe Çeviri) by Genius Türkçe Çeviriler",
+     "url": "https://genius.com/Genius-turkce-ceviriler-daft-punk-one-more-time-turkce-ceviri-lyrics",
+     "song_art_image_url": "https://images.genius.com/1f68dda22b514be9e8b0555a49ac372b.1000x1000x1.png",
+     "artist_names": "Genius Türkçe Çeviriler",
+     "release_date_for_display": "November 13, 2000",
+     "lyrics_state": "complete",
+     "annotation_count": 0,
+     "pyongs_count": null,
+     "primary_artist": {
+      "id": 569121,
+      "name": "Genius Türkçe Çeviriler",
+      "url": "https://genius.com/artists/Genius-turkce-ceviriler"
+     },
+     "featured_artists": []
+    }
+   }
+  ]
+ }
+}

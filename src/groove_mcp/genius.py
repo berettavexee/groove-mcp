@@ -15,6 +15,7 @@ from .errors import ConfigurationError, GrooveError
 from .http import ApiClient
 
 GENIUS_API_BASE = "https://api.genius.com"
+MAX_RELATED_SONGS = 10
 
 
 def _headers() -> dict[str, str]:
@@ -32,6 +33,11 @@ _api = ApiClient("genius", "Genius", GENIUS_API_BASE, headers=_headers)
 def _plain(value: Any) -> Any:
     """Formatted texts come as {"plain": "..."}, depending on `text_format`."""
     return value.get("plain") if isinstance(value, dict) else value
+
+
+def _text(value: str) -> str:
+    """Genius glues some words with non-breaking spaces."""
+    return value.replace("\xa0", " ")
 
 
 class GeniusBase(BaseModel):
@@ -65,7 +71,19 @@ class GeniusSong(GeniusBase):
     annotation_count: int | None = None
     pyongs_count: int | None = None  # Genius upvotes
 
+    # From song endpoint
+    featured_artists: list[str] | None = None
+    producers: list[str] | None = None
+    writers: list[str] | None = None
+    credits: dict[str, list[str]] | None = None  # names by role
+    recording_location: str | None = None
+    # By type (samples, sampled_in, covered_by...): total count and first songs
+    relationships: dict[str, dict] | None = None
+
     _plain_description = field_validator("description", mode="before")(_plain)
+    _spaces = field_validator("full_title", "artist_names")(
+        lambda value: value and _text(value)
+    )
 
 
 class GeniusArtist(GeniusBase):
@@ -104,6 +122,39 @@ def _check(data: Any) -> None:
         raise GrooveError(f"Genius API error: {meta.get('message', 'Unknown')}")
 
 
+def _names(artists: list[dict] | None) -> list[str] | None:
+    return [_text(a["name"]) for a in artists or []] or None
+
+
+def _song(data: dict) -> GeniusSong:
+    """Parse a song; only its own endpoint has credits and related songs."""
+    relationships = {
+        relation["relationship_type"]: {
+            "count": len(relation["songs"]),
+            "songs": [
+                {"id": song["id"], "title": _text(song["full_title"])}
+                for song in relation["songs"][:MAX_RELATED_SONGS]
+            ],
+        }
+        for relation in data.get("song_relationships") or []
+        if relation["songs"]
+    }
+    credits = {
+        performance["label"]: _names(performance["artists"]) or []
+        for performance in data.get("custom_performances") or []
+    }
+    return GeniusSong(
+        **{
+            **data,
+            "featured_artists": _names(data.get("featured_artists")),
+            "producers": _names(data.get("producer_artists")),
+            "writers": _names(data.get("writer_artists")),
+            "credits": credits or None,
+            "relationships": relationships or None,
+        }
+    )
+
+
 async def _get(path: str, params: dict | None = None) -> dict:
     # Checked first, so that a missing token is reported even on a cache hit.
     _headers()
@@ -114,13 +165,13 @@ async def search_songs(query: str, limit: int = 10) -> list[GeniusSong]:
     """Search Genius for songs (max 20)."""
     limit = max(1, min(limit, 20))
     data = await _get("/search", {"q": query, "per_page": limit})
-    return [GeniusSong(**h["result"]) for h in data["hits"][:limit]]
+    return [_song(h["result"]) for h in data["hits"][:limit]]
 
 
 async def get_song(song_id: int) -> GeniusSong:
-    """Get a song by Genius ID."""
+    """Get a song by Genius ID, with credits, samples, covers and remixes."""
     data = await _get(f"/songs/{song_id}", {"text_format": "plain"})
-    return GeniusSong(**data["song"])
+    return _song(data["song"])
 
 
 async def get_song_annotations(song_id: int, limit: int = 20) -> list[GeniusAnnotation]:
@@ -152,4 +203,4 @@ async def get_artist_songs(
     """Get songs by an artist (max 50), sorted by "popularity" or "title"."""
     limit = max(1, min(limit, 50))
     data = await _get(f"/artists/{artist_id}/songs", {"per_page": limit, "sort": sort})
-    return [GeniusSong(**s) for s in data["songs"][:limit]]
+    return [_song(s) for s in data["songs"][:limit]]

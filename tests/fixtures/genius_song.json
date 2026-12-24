@@ -1,0 +1,412 @@
+{
+ "meta": {
+  "status": 200
+ },
+ "response": {
+  "song": {
+   "id": 71255,
+   "title": "One More Time",
+   "full_title": "One More Time by Daft Punk (Ft. Romanthony)",
+   "url": "https://genius.com/Daft-punk-one-more-time-lyrics",
+   "song_art_image_url": "https://images.genius.com/4990083e3eacb207d17fc04ece010e1f.1000x1000x1.png",
+   "artist_names": "Daft Punk (Ft. Romanthony)",
+   "release_date": "2000-11-13",
+   "release_date_for_display": "November 13, 2000",
+   "lyrics_state": "complete",
+   "annotation_count": 3,
+   "pyongs_count": 46,
+   "recording_location": null,
+   "primary_artist": {
+    "id": 13585,
+    "name": "Daft Punk",
+    "url": "https://genius.com/artists/Daft-punk"
+   },
+   "album": {
+    "id": 27501,
+    "name": "Discovery",
+    "url": "https://genius.com/albums/Daft-punk/Discovery"
+   },
+   "featured_artists": [
+    {
+     "id": 51515,
+     "name": "Romanthony",
+     "url": "https://genius.com/artists/Romanthony"
+    }
+   ],
+   "description": {
+    "plain": "From Rolling Stone’s “Discovery” by Ben Ratliff:\n\n“Daft Punk’s single, ‘One More"
+   },
+   "producer_artists": [
+    {
+     "id": 13585,
+     "name": "Daft Punk",
+     "url": "https://genius.com/artists/Daft-punk"
+    },
+    {
+     "id": 51515,
+     "name": "Romanthony",
+     "url": "https://genius.com/artists/Romanthony"
+    }
+   ],
+   "writer_artists": [
+    {
+     "id": 31634,
+     "name": "Guy-Manuel de Homem-Christo",
+     "url": "https://genius.com/artists/Guy-manuel-de-homem-christo"
+    },
+    {
+     "id": 51515,
+     "name": "Romanthony",
+     "url": "https://genius.com/artists/Romanthony"
+    },
+    {
+     "id": 42463,
+     "name": "Thomas Bangalter",
+     "url": "https://genius.com/artists/Thomas-bangalter"
+    }
+   ],
+   "custom_performances": [
+    {
+     "label": "Drums",
+     "artists": [
+      {
+       "id": 31634,
+       "name": "Guy-Manuel de Homem-Christo",
+       "url": "https://genius.com/artists/Guy-manuel-de-homem-christo"
+      },
+      {
+       "id": 42463,
+       "name": "Thomas Bangalter",
+       "url": "https://genius.com/artists/Thomas-bangalter"
+      }
+     ]
+    },
+    {
+     "label": "Mastering Engineer",
+     "artists": [
+      {
+       "id": 999546,
+       "name": "Nilesh “Nilz” Patel",
+       "url": "https://genius.com/artists/Nilesh-nilz-patel"
+      }
+     ]
+    }
+   ],
+   "song_relationships": [
+    {
+     "relationship_type": "samples",
+     "type": "samples",
+     "url": "https://genius.com/Daft-punk-one-more-time-sample/samples",
+     "songs": [
+      {
+       "id": 6330185,
+       "title": "More Spell On You",
+       "full_title": "More Spell On You by Eddie Johns",
+       "url": "https://genius.com/Eddie-johns-more-spell-on-you-lyrics",
+       "song_art_image_url": "https://images.genius.com/ad2d883d681d068e68fea3ead2c083a4.600x600x1.jpg",
+       "artist_names": "Eddie Johns",
+       "release_date_for_display": "1979",
+       "lyrics_state": "complete",
+       "annotation_count": 1,
+       "pyongs_count": 1,
+       "primary_artist": {
+        "id": 2542407,
+        "name": "Eddie Johns",
+        "url": "https://genius.com/artists/Eddie-johns"
+       },
+       "featured_artists": []
+      }
+     ]
+    },
+    {
+     "relationship_type": "sampled_in",
+     "type": "sampled_in",
+     "url": "https://genius.com/Daft-punk-one-more-time-sample/samples",
+     "songs": [
+      {
+       "id": 7789425,
+       "title": "Jersey club freestyle",
+       "full_title": "Jersey club freestyle by jahhlu",
+       "url": "https://genius.com/Jahhlu-jersey-club-freestyle-lyrics",
+       "song_art_image_url": "https://images.genius.com/a8d1cc9ec698ed0d91906b71401c3c22.500x500x1.jpg",
+       "artist_names": "jahhlu",
+       "release_date_for_display": "March 5, 2022",
+       "lyrics_state": "complete",
+       "annotation_count": 0,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 2549214,
+        "name": "jahhlu",
+        "url": "https://genius.com/artists/Jahhlu"
+       },
+       "featured_artists": []
+      },
+      {
+       "id": 7763331,
+       "title": "2000",
+       "full_title": "2000 by The Hood Internet",
+       "url": "https://genius.com/The-hood-internet-2000-lyrics",
+       "song_art_image_url": "https://images.genius.com/8914b63ea2d7b64960cfde33587823f8.1000x1000x1.png",
+       "artist_names": "The Hood Internet",
+       "release_date_for_display": "March 3, 2022",
+       "lyrics_state": "complete",
+       "annotation_count": 0,
+       "pyongs_count": 1,
+       "primary_artist": {
+        "id": 2287,
+        "name": "The Hood Internet",
+        "url": "https://genius.com/artists/The-hood-internet"
+       },
+       "featured_artists": []
+      }
+     ]
+    },
+    {
+     "relationship_type": "interpolates",
+     "type": "interpolates",
+     "url": null,
+     "songs": []
+    },
+    {
+     "relationship_type": "interpolated_by",
+     "type": "interpolated_by",
+     "url": "https://genius.com/Daft-punk-one-more-time-sample/interpolations",
+     "songs": [
+      {
+       "id": 7577545,
+       "title": "clandestine",
+       "full_title": "clandestine by miind",
+       "url": "https://genius.com/Miind-clandestine-lyrics",
+       "song_art_image_url": "https://images.genius.com/1778beb6fea89eeb68d224ecc5cbf866.1000x1000x1.jpg",
+       "artist_names": "miind",
+       "release_date_for_display": null,
+       "lyrics_state": "complete",
+       "annotation_count": 0,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 1186936,
+        "name": "miind",
+        "url": "https://genius.com/artists/Miind"
+       },
+       "featured_artists": []
+      },
+      {
+       "id": 7719039,
+       "title": "One More Time",
+       "full_title": "One More Time by Baby E",
+       "url": "https://genius.com/Baby-e-one-more-time-lyrics",
+       "song_art_image_url": "https://images.genius.com/7aa92631db0278203144ba05392a6509.500x500x1.jpg",
+       "artist_names": "Baby E",
+       "release_date_for_display": "September 30, 2012",
+       "lyrics_state": "complete",
+       "annotation_count": 3,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 11544,
+        "name": "Baby E",
+        "url": "https://genius.com/artists/Baby-e"
+       },
+       "featured_artists": []
+      }
+     ]
+    },
+    {
+     "relationship_type": "cover_of",
+     "type": "cover_of",
+     "url": null,
+     "songs": []
+    },
+    {
+     "relationship_type": "covered_by",
+     "type": "covered_by",
+     "url": "https://genius.com/Daft-punk-one-more-time-sample/covers",
+     "songs": [
+      {
+       "id": 7104532,
+       "title": "One More Time",
+       "full_title": "One More Time by Dance Fruits Music & DMNDS",
+       "url": "https://genius.com/Dance-fruits-music-and-dmnds-one-more-time-lyrics",
+       "song_art_image_url": "https://images.genius.com/75174d43e9a837cd8ea3fb960328e249.1000x1000x1.png",
+       "artist_names": "Dance Fruits Music & DMNDS",
+       "release_date_for_display": "June 11, 2021",
+       "lyrics_state": "complete",
+       "annotation_count": 0,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 3313065,
+        "name": "Dance Fruits Music",
+        "url": "https://genius.com/artists/Dance-fruits-music"
+       },
+       "featured_artists": []
+      },
+      {
+       "id": 5258596,
+       "title": "One More Time",
+       "full_title": "One More Time by Anthony Ramos",
+       "url": "https://genius.com/Anthony-ramos-one-more-time-lyrics",
+       "song_art_image_url": "https://images.genius.com/24dad6a59c290f85cabe282a36bc078a.1000x1000x1.jpg",
+       "artist_names": "Anthony Ramos",
+       "release_date_for_display": "March 13, 2020",
+       "lyrics_state": "complete",
+       "annotation_count": 0,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 571094,
+        "name": "Anthony Ramos",
+        "url": "https://genius.com/artists/Anthony-ramos"
+       },
+       "featured_artists": []
+      }
+     ]
+    },
+    {
+     "relationship_type": "remix_of",
+     "type": "remix_of",
+     "url": null,
+     "songs": []
+    },
+    {
+     "relationship_type": "remixed_by",
+     "type": "remixed_by",
+     "url": "https://genius.com/Daft-punk-one-more-time-sample/remixes",
+     "songs": [
+      {
+       "id": 7826895,
+       "title": "Time - Romanthony",
+       "full_title": "Time - Romanthony by Art Institute",
+       "url": "https://genius.com/Art-institute-time-romanthony-lyrics",
+       "song_art_image_url": "https://images.genius.com/8646144d92c3bc2d3f6daac61099658a.500x500x1.jpg",
+       "artist_names": "Art Institute",
+       "release_date_for_display": "June 20, 2013",
+       "lyrics_state": "complete",
+       "annotation_count": 0,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 2103414,
+        "name": "Art Institute",
+        "url": "https://genius.com/artists/Art-institute"
+       },
+       "featured_artists": []
+      },
+      {
+       "id": 7284781,
+       "title": "One More time (Beastboi remix)",
+       "full_title": "One More time (Beastboi remix) by beastboi.",
+       "url": "https://genius.com/Beastboi-one-more-time-beastboi-remix-lyrics",
+       "song_art_image_url": "https://images.genius.com/bc22ea075441317b9a04e5e218254136.400x400x1.jpg",
+       "artist_names": "beastboi.",
+       "release_date_for_display": null,
+       "lyrics_state": "unreleased",
+       "annotation_count": 0,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 2231647,
+        "name": "beastboi.",
+        "url": "https://genius.com/artists/Beastboi"
+       },
+       "featured_artists": []
+      }
+     ]
+    },
+    {
+     "relationship_type": "live_version_of",
+     "type": "live_version_of",
+     "url": null,
+     "songs": []
+    },
+    {
+     "relationship_type": "performed_live_as",
+     "type": "performed_live_as",
+     "url": null,
+     "songs": [
+      {
+       "id": 1191888,
+       "title": "One More Time / Aerodynamic",
+       "full_title": "One More Time / Aerodynamic by Daft Punk",
+       "url": "https://genius.com/Daft-punk-one-more-time-aerodynamic-lyrics",
+       "song_art_image_url": "https://images.genius.com/18d1d44c7bca1126360d1403486e8d69.1000x1000x1.png",
+       "artist_names": "Daft Punk",
+       "release_date_for_display": "November 19, 2007",
+       "lyrics_state": "complete",
+       "annotation_count": 1,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 13585,
+        "name": "Daft Punk",
+        "url": "https://genius.com/artists/Daft-punk"
+       },
+       "featured_artists": []
+      },
+      {
+       "id": 9415822,
+       "title": "One More Time (Mixed)",
+       "full_title": "One More Time (Mixed) by Daft Punk",
+       "url": "https://genius.com/Daft-punk-one-more-time-mixed-lyrics",
+       "song_art_image_url": "https://images.genius.com/ba1d80f73e96d484536c25376a506e73.1000x1000x1.png",
+       "artist_names": "Daft Punk",
+       "release_date_for_display": "July 28, 2023",
+       "lyrics_state": "complete",
+       "annotation_count": 0,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 13585,
+        "name": "Daft Punk",
+        "url": "https://genius.com/artists/Daft-punk"
+       },
+       "featured_artists": []
+      }
+     ]
+    },
+    {
+     "relationship_type": "translation_of",
+     "type": "translation_of",
+     "url": null,
+     "songs": []
+    },
+    {
+     "relationship_type": "translations",
+     "type": "translations",
+     "url": null,
+     "songs": [
+      {
+       "id": 13803339,
+       "title": "Daft Punk - One More Time ft. Romanthony (Deutsche Übersetzung)",
+       "full_title": "Daft Punk - One More Time ft. Romanthony (Deutsche Übersetzung) by Genius Deutsche Übersetzungen",
+       "url": "https://genius.com/Genius-deutsche-ubersetzungen-daft-punk-one-more-time-ft-romanthony-deutsche-ubersetzung-lyrics",
+       "song_art_image_url": "https://images.genius.com/4990083e3eacb207d17fc04ece010e1f.1000x1000x1.png",
+       "artist_names": "Genius Deutsche Übersetzungen",
+       "release_date_for_display": "November 13, 2000",
+       "lyrics_state": "complete",
+       "annotation_count": 0,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 1799569,
+        "name": "Genius Deutsche Übersetzungen",
+        "url": "https://genius.com/artists/Genius-deutsche-ubersetzungen"
+       },
+       "featured_artists": []
+      },
+      {
+       "id": 11620947,
+       "title": "Daft Punk - One More Time (polskie tłumaczenie)",
+       "full_title": "Daft Punk - One More Time (polskie tłumaczenie) by Polskie tłumaczenia Genius",
+       "url": "https://genius.com/Polskie-tumaczenia-genius-daft-punk-one-more-time-polskie-tumaczenie-lyrics",
+       "song_art_image_url": "https://images.genius.com/21b57c18f63b86465cb11013a18ee517.252x252x1.png",
+       "artist_names": "Polskie tłumaczenia Genius",
+       "release_date_for_display": "November 3, 2000",
+       "lyrics_state": "complete",
+       "annotation_count": 0,
+       "pyongs_count": null,
+       "primary_artist": {
+        "id": 161407,
+        "name": "Polskie tłumaczenia Genius",
+        "url": "https://genius.com/artists/Polskie-tumaczenia-genius"
+       },
+       "featured_artists": []
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

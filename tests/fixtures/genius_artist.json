@@ -1,0 +1,20 @@
+{
+ "meta": {
+  "status": 200
+ },
+ "response": {
+  "artist": {
+   "id": 13585,
+   "name": "Daft Punk",
+   "url": "https://genius.com/artists/Daft-punk",
+   "image_url": "https://images.genius.com/9e97abf0f26841281222de206c950aa7.1000x1000x1.jpg",
+   "followers_count": 1099,
+   "is_verified": false,
+   "instagram_name": "daftpunk",
+   "twitter_name": "daftpunk",
+   "description": {
+    "plain": "With their thoroughly modern disco sound — a blend of house, funk, electro and t"
+   }
+  }
+ }
+}

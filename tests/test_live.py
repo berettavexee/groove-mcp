@@ -19,6 +19,7 @@ RELEASE_GROUP = "48117b90-a16e-34ca-a514-19c702df1158"
 
 REAL_BUILD_CLIENT = http._build_client
 REAL_SLEEP = http._sleep
+GENIUS_TOKEN = settings.genius_access_token
 
 
 @pytest.fixture(autouse=True)
@@ -61,6 +62,26 @@ def network(api, monkeypatch):
     ],
 )  # fmt: skip
 async def test_live(name, arguments, expected):
+    await check(name, arguments, expected)
+
+
+@pytest.mark.skipif(not GENIUS_TOKEN, reason="needs GENIUS_ACCESS_TOKEN")
+@pytest.mark.parametrize(
+    ("name", "arguments", "expected"),
+    [
+        ("genius_search_songs", {"query": "Daft Punk One More Time"}, ["71255"]),
+        ("genius_song_info", {"song_id": 71255}, ["Eddie Johns", "Romanthony"]),
+        ("genius_song_annotations", {"song_id": 71255}, ["fragment", "body"]),
+        ("genius_artist_info", {"artist_id": 13585}, ["Daft Punk", "description"]),
+        ("genius_artist_songs", {"artist_id": 13585}, ["Get Lucky"]),
+    ],
+)
+async def test_live_genius(name, arguments, expected, monkeypatch):
+    monkeypatch.setattr(settings, "genius_access_token", GENIUS_TOKEN)
+    await check(name, arguments, expected)
+
+
+async def check(name, arguments, expected):
     result = await server.mcp.call_tool(name, arguments)
 
     text = result.content[0].text

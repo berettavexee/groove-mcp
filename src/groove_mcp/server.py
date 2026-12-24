@@ -812,7 +812,10 @@ async def genius_search_songs(query: str, limit: int = 10):
 
 @tool()
 async def genius_song_info(song_id: int):
-    """Get detailed Genius song info: title, artist, album, release date, lyrics state.
+    """Get a Genius song: release date, credits, samples, covers and remixes.
+
+    `relationships` lists what the song samples or interpolates, and the songs
+    sampling, covering or remixing it. No other source has this information.
 
     Args:
         song_id: Genius song ID.

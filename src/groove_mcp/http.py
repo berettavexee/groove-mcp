@@ -18,7 +18,8 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 
 DEFAULT_USER_AGENT = "music-metadata-mcp/1.0"
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 4
+RETRY_BUDGET = 25.0  # seconds; MCP clients often give up after a minute
 MAX_RETRY_AFTER = 10.0
 
 _sleep = asyncio.sleep  # replaced in tests
@@ -130,15 +131,17 @@ class ApiClient:
         check: Callable[[Any], None] | None,
         not_found: str | None,
     ) -> Any:
+        deadline = time.monotonic() + RETRY_BUDGET
         for attempt in range(1, MAX_ATTEMPTS + 1):
             await self._throttle()
             delay = 2.0 ** (attempt - 1)
             try:
                 return await self._send(url, params, check, not_found)
             except GrooveError as exc:
-                if not exc.retryable or attempt == MAX_ATTEMPTS:
-                    raise
                 delay = max(delay, getattr(exc, "retry_after", 0.0))
+                too_late = time.monotonic() + delay > deadline
+                if not exc.retryable or attempt == MAX_ATTEMPTS or too_late:
+                    raise
             await _sleep(delay)
         raise AssertionError("unreachable")
 

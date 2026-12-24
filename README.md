@@ -158,7 +158,8 @@ paths—use `index` for pagination.
 
 ### Genius (free token required)
 Hidden until `GENIUS_ACCESS_TOKEN` is set.
-- `genius_search_songs` / `genius_song_info` — Song details, lyrics URL
+- `genius_search_songs` — Search; returns IDs and lyrics URLs
+- `genius_song_info` — Credits by role, and samples, interpolations, covers, remixes
 - `genius_song_annotations` — Annotated passages and their explanation
 - `genius_artist_info` / `genius_artist_songs` — Artist profile and songs
 

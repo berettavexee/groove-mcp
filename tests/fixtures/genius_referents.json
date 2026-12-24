@@ -1,0 +1,37 @@
+{
+ "meta": {
+  "status": 200
+ },
+ "response": {
+  "referents": [
+   {
+    "id": 2584200,
+    "fragment": "(lyrics)",
+    "annotations": [
+     {
+      "id": 2584200,
+      "votes_total": 49,
+      "verified": false,
+      "body": {
+       "plain": "(explanation)"
+      }
+     }
+    ]
+   },
+   {
+    "id": 1456129,
+    "fragment": "(lyrics)",
+    "annotations": [
+     {
+      "id": 1456129,
+      "votes_total": 84,
+      "verified": false,
+      "body": {
+       "plain": "(explanation)"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

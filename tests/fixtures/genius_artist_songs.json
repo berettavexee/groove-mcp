@@ -1,0 +1,62 @@
+{
+ "meta": {
+  "status": 200
+ },
+ "response": {
+  "songs": [
+   {
+    "id": 2851948,
+    "title": "Starboy",
+    "full_title": "Starboy by The Weeknd (Ft. Daft Punk)",
+    "url": "https://genius.com/The-weeknd-starboy-lyrics",
+    "song_art_image_url": "https://images.genius.com/e5926fe79d3129ad62d1c06568d4fbea.1000x1000x1.png",
+    "artist_names": "The Weeknd (Ft. Daft Punk)",
+    "release_date_for_display": "September 21, 2016",
+    "lyrics_state": "complete",
+    "annotation_count": 19,
+    "pyongs_count": 640,
+    "primary_artist": {
+     "id": 2358,
+     "name": "The Weeknd",
+     "url": "https://genius.com/artists/The-weeknd"
+    },
+    "featured_artists": [
+     {
+      "id": 13585,
+      "name": "Daft Punk",
+      "url": "https://genius.com/artists/Daft-punk"
+     }
+    ]
+   },
+   {
+    "id": 139968,
+    "title": "Get Lucky",
+    "full_title": "Get Lucky by Daft Punk (Ft. Nile Rodgers & Pharrell Williams)",
+    "url": "https://genius.com/Daft-punk-get-lucky-lyrics",
+    "song_art_image_url": "https://images.genius.com/8d74f74dbb53fcc1d37baaf9c124e345.1000x1000x1.png",
+    "artist_names": "Daft Punk (Ft. Nile Rodgers & Pharrell Williams)",
+    "release_date_for_display": "April 19, 2013",
+    "lyrics_state": "complete",
+    "annotation_count": 11,
+    "pyongs_count": 458,
+    "primary_artist": {
+     "id": 13585,
+     "name": "Daft Punk",
+     "url": "https://genius.com/artists/Daft-punk"
+    },
+    "featured_artists": [
+     {
+      "id": 110,
+      "name": "Pharrell Williams",
+      "url": "https://genius.com/artists/Pharrell-williams"
+     },
+     {
+      "id": 34636,
+      "name": "Nile Rodgers",
+      "url": "https://genius.com/artists/Nile-rodgers"
+     }
+    ]
+   }
+  ]
+ }
+}

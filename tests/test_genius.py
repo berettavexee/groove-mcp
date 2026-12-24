@@ -1,7 +1,4 @@
-"""Tests for Genius metadata tools.
-
-These payloads follow the documentation: no token was available to record any.
-"""
+"""Tests for Genius metadata tools, on recorded responses (lyrics removed)."""
 
 import pytest
 
@@ -9,23 +6,9 @@ from groove_mcp import genius
 from groove_mcp.config import settings
 from groove_mcp.errors import ConfigurationError, GrooveError
 
+from .conftest import load
+
 API = "https://api.genius.com"
-SONG = {
-    "id": 1,
-    "title": "One More Time",
-    "full_title": "One More Time by Daft Punk",
-    "artist_names": "Daft Punk",
-    "url": "https://genius.com/daft-punk-one-more-time-lyrics",
-    "lyrics_state": "complete",
-    "annotation_count": 42,
-    "primary_artist": {"id": 100, "name": "Daft Punk", "image_url": "https://x"},
-    "album": {"id": 50, "name": "Discovery"},
-    "description": {"plain": "Opening track"},
-}
-
-
-def response(**content):
-    return {"meta": {"status": 200}, "response": content}
 
 
 @pytest.fixture
@@ -34,62 +17,75 @@ def token(monkeypatch):
 
 
 async def test_search_songs(api, token):
-    api.add(f"{API}/search", response(hits=[{"result": SONG}]))
+    api.add(f"{API}/search", load("genius_search"))
 
     songs = await genius.search_songs("Daft Punk One More Time", 5)
 
     assert songs[0].title == "One More Time"
     assert songs[0].primary_artist.name == "Daft Punk"
+    assert songs[0].featured_artists == ["Romanthony"]
+    assert api.params() == {"q": "Daft Punk One More Time", "per_page": "5"}
     assert api.requests[0].headers["Authorization"] == "Bearer tok"
 
 
 async def test_get_song(api, token):
-    api.add(f"{API}/songs/1", response(song=SONG))
+    api.add(f"{API}/songs/71255", load("genius_song"))
 
-    song = await genius.get_song(1)
+    song = await genius.get_song(71255)
 
-    assert song.annotation_count == 42
+    assert song.full_title == "One More Time by Daft Punk (Ft. Romanthony)"
     assert song.album.name == "Discovery"
-    assert song.description == "Opening track"
+    assert song.release_date == "2000-11-13"
+    assert isinstance(song.description, str)
+    assert song.featured_artists == ["Romanthony"]
+    assert "Thomas Bangalter" in song.writers
+    assert "Thomas Bangalter" in song.credits["Drums"]
     assert api.params() == {"text_format": "plain"}
 
 
+async def test_song_relationships(api, token):
+    api.add(f"{API}/songs/71255", load("genius_song"))
+
+    relationships = (await genius.get_song(71255)).relationships
+
+    samples = relationships["samples"]
+    assert samples["count"] == 1
+    assert samples["songs"][0]["title"] == "More Spell On You by Eddie Johns"
+    assert "covered_by" in relationships
+    assert "cover_of" not in relationships  # empty
+
+
 async def test_annotations_come_from_referents(api, token):
-    referent = {
-        "fragment": "One more time",
-        "annotations": [{"id": 7, "body": {"plain": "A chorus"}, "votes_total": 3}],
+    api.add(f"{API}/referents", load("genius_referents"))
+
+    annotations = await genius.get_song_annotations(71255, 5)
+
+    assert annotations[0].fragment == "(lyrics)"
+    assert annotations[0].body == "(explanation)"
+    assert annotations[0].votes_total > 0
+    assert api.params() == {
+        "song_id": "71255",
+        "text_format": "plain",
+        "per_page": "5",
     }
-    api.add(f"{API}/referents", response(referents=[referent]))
-
-    annotations = await genius.get_song_annotations(1)
-
-    assert annotations[0].fragment == "One more time"
-    assert annotations[0].body == "A chorus"
-    assert api.params()["song_id"] == "1"
 
 
 async def test_get_artist(api, token):
-    artist = {
-        "id": 100,
-        "name": "Daft Punk",
-        "followers_count": 500000,
-        "is_verified": True,
-        "description": {"plain": "French duo"},
-        "instagram_name": "daftpunk",
-    }
-    api.add(f"{API}/artists/100", response(artist=artist))
+    api.add(f"{API}/artists/13585", load("genius_artist"))
 
-    result = await genius.get_artist(100)
+    artist = await genius.get_artist(13585)
 
-    assert result.is_verified is True
-    assert result.description == "French duo"
-    assert result.instagram == "daftpunk"
+    assert artist.name == "Daft Punk"
+    assert artist.instagram == artist.twitter == "daftpunk"
+    assert isinstance(artist.description, str)
 
 
 async def test_get_artist_songs(api, token):
-    api.add(f"{API}/artists/100/songs", response(songs=[SONG]))
+    api.add(f"{API}/artists/13585/songs", load("genius_artist_songs"))
 
-    assert len(await genius.get_artist_songs(100)) == 1
+    songs = await genius.get_artist_songs(13585, 2)
+
+    assert [s.title for s in songs] == ["Starboy", "Get Lucky"]
 
 
 async def test_api_errors(api, token):
