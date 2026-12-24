@@ -28,21 +28,25 @@ mcp = MCPServer("groove-mcp")
 
 
 @mcp.tool()
-async def deezer_search(query: str, entity: str = "track", limit: int = 25) -> str:
-    """Search Deezer for tracks, albums, artists, or playlists.
+async def deezer_search(
+    query: str, entity: str = "track", limit: int = 25, index: int = 0
+) -> str:
+    """Search Deezer using the normalized response model.
 
     Args:
         query: Search query string.
-        entity: One of "track", "album", "artist", "playlist".
+        entity: One of "track", "album", "artist", "playlist", "podcast" or
+            "radio".
         limit: Maximum number of results (1-100).
+        index: Pagination offset.
     """
-    result = await deezer.search(query, entity, min(limit, 100))
+    result = await deezer.search(query, entity, limit, index)
     return json.dumps(result.model_dump(), indent=2, default=str)
 
 
 @mcp.tool()
 async def deezer_track_info(track_id: int) -> str:
-    """Get detailed Deezer track metadata: BPM, ISRC, duration, artist, album.
+    """Get normalized Deezer track metadata: BPM, ISRC, duration, artist, album.
 
     Args:
         track_id: Deezer track ID.
@@ -53,7 +57,7 @@ async def deezer_track_info(track_id: int) -> str:
 
 @mcp.tool()
 async def deezer_album_info(album_id: int) -> str:
-    """Get detailed Deezer album metadata: tracklist, label, release date, covers, genres.
+    """Get normalized Deezer album metadata: tracks, label, release, covers.
 
     Args:
         album_id: Deezer album ID.
@@ -64,7 +68,7 @@ async def deezer_album_info(album_id: int) -> str:
 
 @mcp.tool()
 async def deezer_artist_info(artist_id: int) -> str:
-    """Get Deezer artist metadata: name, picture, fan count, album count.
+    """Get normalized Deezer artist metadata: name, picture, fans, albums.
 
     Args:
         artist_id: Deezer artist ID.
@@ -74,15 +78,217 @@ async def deezer_artist_info(artist_id: int) -> str:
 
 
 @mcp.tool()
-async def deezer_artist_top(artist_id: int, limit: int = 10) -> str:
-    """Get an artist's top tracks on Deezer.
+async def deezer_artist_top(artist_id: int, limit: int = 10, index: int = 0) -> str:
+    """Get an artist's top tracks as a normalized JSON array.
 
     Args:
         artist_id: Deezer artist ID.
-        limit: Maximum number of tracks.
+        limit: Maximum number of tracks (1-100).
+        index: Pagination offset.
     """
-    result = await deezer.get_artist_top(artist_id, limit)
+    result = await deezer.get_artist_top(artist_id, limit, index)
     return json.dumps([t.model_dump() for t in result], indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_artist_albums(artist_id: int, limit: int = 25, index: int = 0) -> str:
+    """Get an artist's albums as raw JSON with pagination metadata.
+
+    Args:
+        artist_id: Deezer artist ID.
+        limit: Maximum number of albums (1-100).
+        index: Pagination offset.
+    """
+    result = await deezer.get_artist_albums_data(artist_id, limit, index)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_artist_related(artist_id: int, limit: int = 25, index: int = 0) -> str:
+    """Get artists related to a Deezer artist, with pagination metadata.
+
+    Args:
+        artist_id: Deezer artist ID.
+        limit: Maximum number of artists (1-100).
+        index: Pagination offset.
+    """
+    result = await deezer.get_artist_related(artist_id, limit, index)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_artist_playlists(
+    artist_id: int, limit: int = 25, index: int = 0
+) -> str:
+    """Get playlists associated with a Deezer artist.
+
+    Args:
+        artist_id: Deezer artist ID.
+        limit: Maximum number of playlists (1-100).
+        index: Pagination offset.
+    """
+    result = await deezer.get_artist_playlists(artist_id, limit, index)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_artist_radio(artist_id: int, limit: int = 50, index: int = 0) -> str:
+    """Get tracks from an artist's Deezer radio.
+
+    Args:
+        artist_id: Deezer artist ID.
+        limit: Maximum number of tracks (1-100).
+        index: Pagination offset.
+    """
+    result = await deezer.get_artist_radio(artist_id, limit, index)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_album_tracks(album_id: int, limit: int = 50, index: int = 0) -> str:
+    """Get an album's tracks as raw JSON with pagination metadata.
+
+    Args:
+        album_id: Deezer album ID.
+        limit: Maximum number of tracks (1-100).
+        index: Pagination offset.
+    """
+    result = await deezer.get_album_tracks(album_id, limit, index)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_playlist_info(playlist_id: int) -> str:
+    """Get all raw Deezer playlist metadata, including fans and creator.
+
+    Args:
+        playlist_id: Deezer playlist ID.
+    """
+    result = await deezer.get_playlist(playlist_id)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_playlist_tracks(
+    playlist_id: int, limit: int = 50, index: int = 0
+) -> str:
+    """Get a playlist's tracks as raw JSON with pagination metadata.
+
+    Args:
+        playlist_id: Deezer playlist ID.
+        limit: Maximum number of tracks (1-100).
+        index: Pagination offset.
+    """
+    result = await deezer.get_playlist_tracks(playlist_id, limit, index)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_radio_info(radio_id: int) -> str:
+    """Get all raw metadata for a Deezer radio.
+
+    Args:
+        radio_id: Deezer radio ID.
+    """
+    result = await deezer.get_radio(radio_id)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_radio_tracks(radio_id: int, limit: int = 50, index: int = 0) -> str:
+    """Get tracks from a Deezer radio.
+
+    Args:
+        radio_id: Deezer radio ID.
+        limit: Maximum number of tracks (1-100).
+        index: Pagination offset.
+    """
+    result = await deezer.get_radio_tracks(radio_id, limit, index)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_chart(genre_id: int = 0) -> str:
+    """Get all Deezer chart categories: tracks, albums, artists, playlists, podcasts.
+
+    Args:
+        genre_id: Deezer genre ID; 0 means all genres.
+    """
+    result = await deezer.get_chart(genre_id)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_artist_overview(
+    artist_id: int,
+    include: list[str] | None = None,
+    limit: int = 10,
+    index: int = 0,
+) -> str:
+    """Aggregate artist info and selected resources in one call.
+
+    Args:
+        artist_id: Deezer artist ID.
+        include: Any of "top", "albums", "related", "playlists", "radio".
+            Defaults to ["top", "albums", "related"].
+        limit: Maximum items per selected collection (1-100).
+        index: Pagination offset applied to selected collections.
+    """
+    result = await deezer.get_artist_overview(artist_id, include, limit, index)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_album_overview(
+    album_id: int,
+    include: list[str] | None = None,
+    limit: int = 50,
+    index: int = 0,
+) -> str:
+    """Aggregate album metadata, tracks and full artist information.
+
+    Args:
+        album_id: Deezer album ID.
+        include: Any of "tracks" and "artist". Defaults to both.
+        limit: Maximum number of tracks (1-100).
+        index: Track pagination offset.
+    """
+    result = await deezer.get_album_overview(album_id, include, limit, index)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_track_overview(track_id: int, include: list[str] | None = None) -> str:
+    """Aggregate track metadata and full album/artist information.
+
+    Args:
+        track_id: Deezer track ID.
+        include: Any of "album" and "artist". Defaults to both.
+    """
+    result = await deezer.get_track_overview(track_id, include)
+    return json.dumps(result, indent=2, default=str)
+
+
+@mcp.tool()
+async def deezer_get(
+    path: str,
+    params: dict[str, str | int | float | bool] | None = None,
+) -> str:
+    """Get raw JSON from any allowed public Deezer catalog GET endpoint.
+
+    Covers genres, radios, charts, editorials, podcasts, episodes and fans.
+    User libraries/profiles, OAuth endpoints and credentials are forbidden.
+
+    Args:
+        path: Relative API path, for example "/artist/27/related",
+            "/genre/113/artists", "/editorial/106/selection" or
+            "/podcast/6125205/episodes". Absolute "next" URLs are not accepted;
+            use "index" for pagination.
+        params: Optional public parameters: "q", "limit", "index", "strict"
+            and "ordering".
+    """
+    result = await deezer.get_public(path, params)
+    return json.dumps(result, indent=2, default=str)
 
 
 # --- Last.fm tools (API key required) ---

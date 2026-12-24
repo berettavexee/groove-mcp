@@ -25,7 +25,7 @@ from .config import settings
 
 # Default TTLs in seconds, per service (used when no release date is available)
 DEFAULT_TTLS: dict[str, int] = {
-    "deezer": 86400,  # 24 hours
+    "deezer": 3600,  # 1 hour (mutable ranks, fans and availability)
     "lastfm": 3600,  # 1 hour (dynamic stats)
     "listenbrainz": 3600,  # 1 hour (dynamic stats)
     "listenbrainz_labs": 86400,  # 24 hours
