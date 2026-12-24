@@ -1,0 +1,69 @@
+"""Checks against the real APIs, to notice when one of them changes.
+
+Not run by default: `pytest -m live`. Failures may come from the network.
+"""
+
+import json
+import os
+
+import pytest
+
+from groove_mcp import http, server
+from groove_mcp.config import settings
+
+pytestmark = pytest.mark.live
+
+ARTIST = "056e4f3e-d505-4dad-8ec1-d04f521cbb56"
+RELEASE = "76df3287-6cda-33eb-8e9a-044b5e15ffdd"
+RELEASE_GROUP = "48117b90-a16e-34ca-a514-19c702df1158"
+
+REAL_BUILD_CLIENT = http._build_client
+REAL_SLEEP = http._sleep
+
+
+@pytest.fixture(autouse=True)
+def network(api, monkeypatch):
+    """Undo the isolation of conftest.py, except for the cache."""
+    monkeypatch.setattr(http, "_build_client", REAL_BUILD_CLIENT)
+    monkeypatch.setattr(http, "_sleep", REAL_SLEEP)
+    monkeypatch.setattr(
+        settings, "http_user_agent", os.environ.get("HTTP_USER_AGENT", "")
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "expected"),
+    [
+        ("music_track_lookup", {"title": "One More Time", "artist": "Daft Punk"},
+         ["GBDUW0000053", "Romanthony", RELEASE_GROUP]),
+        ("music_album_lookup", {"title": "Discovery", "artist": "Daft Punk"},
+         ["724384960650", RELEASE_GROUP]),
+        ("music_artist_lookup", {"name": "Daft Punk"}, [ARTIST, "Homework"]),
+        ("deezer_artist_overview", {"artist_id": 27}, ["Daft Punk"]),
+        ("deezer_chart", {}, ["tracks", "albums"]),
+        ("musicbrainz_lookup_isrc", {"isrc": "GBDUW0000053"}, ["One More Time"]),
+        ("musicbrainz_release_info", {"mbid": RELEASE}, ["Mysterons"]),
+        ("coverart_get", {"release_mbid": RELEASE}, ['"front":true', "1200"]),
+        ("itunes_search_albums", {"query": "Daft Punk Discovery"}, ["Discovery"]),
+        ("listenbrainz_sitewide_top_tracks", {"limit": 3}, ["recording_name"]),
+        ("listenbrainz_similar_artists", {"artist_mbid": ARTIST}, ["artist_mbid"]),
+        ("listenbrainz_artist_top_recordings", {"artist_mbid": ARTIST},
+         ["listen_count"]),
+        ("listenbrainz_metadata_lookup",
+         {"recording_name": "One More Time", "artist_name": "Daft Punk"},
+         ["GBDUW0000053"]),
+        ("lrclib_search_lyrics",
+         {"query": "One More Time", "artist_name": "Daft Punk"},
+         ["has_plain_lyrics"]),
+        ("theaudiodb_search_artists", {"query": "Simon & Garfunkel"},
+         ["Simon & Garfunkel"]),
+        ("wikipedia_artist", {"artist_mbid": ARTIST, "lang": "fr"}, ["groupe"]),
+    ],
+)  # fmt: skip
+async def test_live(name, arguments, expected):
+    result = await server.mcp.call_tool(name, arguments)
+
+    text = result.content[0].text
+    json.loads(text)
+    for fragment in expected:
+        assert fragment in text

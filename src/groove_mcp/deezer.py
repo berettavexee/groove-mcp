@@ -6,12 +6,12 @@ API docs: https://developers.deezer.com/api
 
 import asyncio
 import re
+from typing import Any
 
-import httpx
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
-from .cache import cached_get
-from .config import settings
+from .errors import GrooveError
+from .http import ApiClient
 
 DEEZER_API_BASE = "https://api.deezer.com"
 DEEZER_CACHE_TTL = 3600  # Mutable ranks, fans and availability must stay fresh.
@@ -26,8 +26,8 @@ _PUBLIC_PATH_RE = re.compile(
     r"^/(?:"
     r"search(?:/(?:track|album|artist|playlist|podcast|radio))?"
     r"|artist/[0-9]+(?:/(?:top|albums|related|playlists|radio|fans))?"
-    r"|album/[0-9]+(?:/(?:tracks|fans))?"
-    r"|track/[0-9]+"
+    r"|album/(?:[0-9]+(?:/(?:tracks|fans))?|upc:[0-9]{8,14})"
+    r"|track/(?:[0-9]+|isrc:[A-Z]{2}[A-Z0-9]{3}[0-9]{7})"
     r"|playlist/[0-9]+(?:/(?:tracks|fans))?"
     r"|radio(?:/(?:lists|genres|[0-9]+(?:/tracks)?))?"
     r"|genre(?:/[0-9]+(?:/(?:artists|radios|podcasts))?)?"
@@ -39,12 +39,17 @@ _PUBLIC_PATH_RE = re.compile(
 )
 
 
-class DeezerAPIError(RuntimeError):
+class DeezerAPIError(GrooveError):
     """Error returned in a Deezer JSON response (often with HTTP 200)."""
+
+    QUOTA_EXCEEDED = 4
+    SERVICE_BUSY = 700
+    NOT_FOUND = 800
 
     def __init__(self, error: dict) -> None:
         self.error_type = error.get("type", "UnknownError")
         self.code = error.get("code")
+        self.retryable = self.code in (self.QUOTA_EXCEEDED, self.SERVICE_BUSY)
         self.message = error.get("message", "Unknown Deezer API error")
         super().__init__(
             f"Deezer API error {self.code} ({self.error_type}): {self.message}"
@@ -111,36 +116,63 @@ class DeezerSearchResult(DeezerModel):
     next: str | None = None
 
 
+def _check(data: Any) -> None:
+    """Raise on errors, which Deezer frequently returns with HTTP 200."""
+    if isinstance(data, dict) and "error" in data:
+        error = data["error"]
+        if not isinstance(error, dict):
+            error = {"message": str(error)}
+        raise DeezerAPIError(error)
+
+
+# The quota is 50 requests per 5 seconds.
+_api = ApiClient(
+    "deezer", "Deezer", DEEZER_API_BASE, min_interval=0.1, follow_redirects=False
+)
+
+
 async def _get(path: str, params: dict | None = None) -> dict:
     """Make a GET request to the Deezer API (with caching)."""
-    url = f"{DEEZER_API_BASE}{path}"
+    return await _api.get(path, params, check=_check, ttl=DEEZER_CACHE_TTL)
 
-    async def _fetch() -> dict:
-        async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
-            resp = await client.get(url, params=params)
-            if resp.is_redirect:
-                raise DeezerAPIError(
-                    {
-                        "type": "RedirectError",
-                        "code": resp.status_code,
-                        "message": "Deezer redirects are not allowed",
-                    }
-                )
-            resp.raise_for_status()
-            data = resp.json()
 
-        # Deezer frequently returns API errors as JSON with HTTP 200.
-        if isinstance(data, dict) and "error" in data:
-            error = data["error"]
-            if not isinstance(error, dict):
-                error = {"message": str(error)}
-            raise DeezerAPIError(error)
+# Image variants, hashes, API links and signed URLs: bulky, useless to a model.
+_BULKY_FIELDS = frozenset(
+    {
+        "available_countries",
+        "checksum",
+        "cover",
+        "cover_medium",
+        "cover_small",
+        "cover_xl",
+        "explicit_content_cover",
+        "explicit_content_lyrics",
+        "md5_image",
+        "picture",
+        "picture_medium",
+        "picture_small",
+        "picture_type",
+        "picture_xl",
+        "preview",
+        "share",
+        "track_token",
+        "tracklist",
+        "type",
+    }
+)
+
+
+def slim(data: Any, keep: frozenset[str] = frozenset()) -> Any:
+    """Drop redundant or empty fields. One image size (`*_big`) is kept."""
+    if isinstance(data, list):
+        return [slim(item, keep) for item in data]
+    if not isinstance(data, dict):
         return data
-
-    if not settings.cache_enabled:
-        return await _fetch()
-
-    return await cached_get("deezer", path, params, _fetch, ttl=DEEZER_CACHE_TTL)
+    return {
+        key: slim(value, keep)
+        for key, value in data.items()
+        if (key in keep or key not in _BULKY_FIELDS) and value not in (None, "")
+    }
 
 
 def _normalize_params(params: dict | None) -> dict | None:
@@ -222,6 +254,16 @@ async def get_track(track_id: int) -> DeezerTrack:
     """
     data = await get_track_data(track_id)
     return DeezerTrack(**data)
+
+
+async def get_track_by_isrc(isrc: str) -> dict:
+    """Return all raw metadata for the track matching an ISRC."""
+    return await get_public(f"/track/isrc:{isrc.replace('-', '').strip().upper()}")
+
+
+async def get_album_by_upc(upc: str) -> dict:
+    """Return all raw metadata for the album matching a UPC/EAN barcode."""
+    return await get_public(f"/album/upc:{upc.strip()}")
 
 
 async def get_album_data(album_id: int) -> dict:

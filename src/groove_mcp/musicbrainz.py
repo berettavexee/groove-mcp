@@ -1,18 +1,47 @@
 """MusicBrainz metadata tools for MCP.
 
 MusicBrainz is an open music encyclopedia. No authentication required.
-Rate limit: 1 request per second (enforced by the API).
+Rate limit: 1 request per second, enforced here for the whole process.
 API docs: https://musicbrainz.org/doc/MusicBrainz_API
 """
 
-import httpx
+import re
+
 from pydantic import BaseModel, ConfigDict
 
-from .cache import cached_get
-from .config import settings
+from . import __version__
+from .http import ApiClient
 
 MUSICBRAINZ_API_BASE = "https://musicbrainz.org/ws/2"
-USER_AGENT = "groove-mcp/0.1.0 (https://github.com/berettavexee/groove-mcp)"
+USER_AGENT = f"groove-mcp/{__version__} (https://github.com/berettavexee/groove-mcp)"
+
+_api = ApiClient(
+    "musicbrainz",
+    "MusicBrainz",
+    MUSICBRAINZ_API_BASE,
+    min_interval=1.1,
+    user_agent=USER_AGENT,
+)
+
+_MBID_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_ISRC_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
+
+RECORDING_INC = (
+    "artist-credits",
+    "releases",
+    "release-groups",
+    "isrcs",
+    "genres",
+    "artist-rels",
+    "work-rels",
+    "work-level-rels",
+)
+RELEASE_INC = ("artist-credits", "labels", "recordings", "release-groups", "genres")
+ARTIST_INC = ("aliases", "genres", "url-rels")
+RELEASE_GROUP_INC = ("artist-credits", "genres", "url-rels")
+RELEASE_GROUP_TYPES = frozenset({"album", "single", "ep", "broadcast", "other"})
+
+MAX_RELEASES = 10
 
 
 def _to_kebab(s: str) -> str:
@@ -21,40 +50,60 @@ def _to_kebab(s: str) -> str:
 
 
 class MusicBrainzBase(BaseModel):
-    model_config = ConfigDict(
-        alias_generator=_to_kebab,
-        populate_by_name=True,
-    )
+    model_config = ConfigDict(alias_generator=_to_kebab, populate_by_name=True)
+
+
+class MusicBrainzReleaseGroup(MusicBrainzBase):
+    id: str  # MBID
+    title: str
+    primary_type: str | None = None  # Album, Single, EP...
+    secondary_types: list[str] | None = None  # Live, Compilation, Remix...
+    first_release_date: str | None = None
+    disambiguation: str | None = None
+
+    artist_credit: list[dict] | None = None
+    genres: list[str] | None = None
+    links: dict[str, list[str]] | None = None
 
 
 class MusicBrainzRecording(MusicBrainzBase):
     id: str  # MBID
     title: str
+    score: int | None = None  # search relevance, 0-100
     length: int | None = None  # milliseconds
     disambiguation: str | None = None
+    first_release_date: str | None = None
     isrcs: list[str] | None = None
 
     artist_credit: list[dict] | None = None
-    releases: list[dict] | None = None
+    genres: list[str] | None = None
+    credits: list[dict] | None = None  # producers, performers, writers...
+    releases: list[dict] | None = None  # one per album, MAX_RELEASES at most
+    release_count: int | None = None
 
 
 class MusicBrainzRelease(MusicBrainzBase):
     id: str  # MBID
     title: str
+    score: int | None = None
     date: str | None = None
     country: str | None = None
     status: str | None = None  # Official, Promotion, Bootleg...
     disambiguation: str | None = None
     barcode: str | None = None
+    track_count: int | None = None
 
     artist_credit: list[dict] | None = None
+    genres: list[str] | None = None
     label_info: list[dict] | None = None
+    release_group: MusicBrainzReleaseGroup | None = None
     media: list[dict] | None = None
 
 
 class MusicBrainzArtist(MusicBrainzBase):
     id: str  # MBID
     name: str
+    score: int | None = None
     sort_name: str | None = None
     disambiguation: str | None = None
     type: str | None = None  # Person, Group, Orchestra...
@@ -62,126 +111,331 @@ class MusicBrainzArtist(MusicBrainzBase):
     country: str | None = None
     life_span: dict | None = None
 
-    begin_area: dict | None = None
-    area: dict | None = None
-
-
-class MusicBrainzLabel(MusicBrainzBase):
-    id: str  # MBID
-    name: str
-    disambiguation: str | None = None
-    type: str | None = None
-    country: str | None = None
+    begin_area: str | None = None
+    area: str | None = None
+    aliases: list[str] | None = None
+    genres: list[str] | None = None
+    links: dict[str, list[str]] | None = None
 
 
 class MusicBrainzSearchResult(MusicBrainzBase):
     count: int
     offset: int
-    recordings: list[dict] | None = None
-    releases: list[dict] | None = None
-    artists: list[dict] | None = None
-    labels: list[dict] | None = None
+    recordings: list[MusicBrainzRecording] | None = None
+    releases: list[MusicBrainzRelease] | None = None
+    artists: list[MusicBrainzArtist] | None = None
 
 
-async def _get(
-    entity: str, mbid: str | None = None, params: dict | None = None
-) -> dict:
-    """Make a GET request to the MusicBrainz API (with caching)."""
-    url = f"{MUSICBRAINZ_API_BASE}/{entity}"
-    if mbid:
-        url = f"{url}/{mbid}"
-
-    cache_params = {"entity": entity, "mbid": mbid, **(params or {})}
-
-    async def _fetch() -> dict:
-        headers = {"User-Agent": USER_AGENT}
-        default_params = {"fmt": "json"}
-        if params:
-            default_params.update(params)
-
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(url, params=default_params, headers=headers)
-            resp.raise_for_status()
-            return resp.json()
-
-    if not settings.cache_enabled:
-        return await _fetch()
-
-    return await cached_get("musicbrainz", url, cache_params, _fetch)
+# --- Parsing: MusicBrainz documents are huge, keep what describes the music ---
 
 
-async def search_recordings(query: str, limit: int = 25) -> MusicBrainzSearchResult:
+def check_mbid(mbid: str) -> str:
+    """Return the MBID in canonical form, or raise ValueError."""
+    mbid = mbid.strip().lower()
+    if not _MBID_RE.fullmatch(mbid):
+        raise ValueError(f"Invalid MusicBrainz ID (a UUID is expected): {mbid!r}")
+    return mbid
+
+
+def _name(entity: dict | None) -> str | None:
+    return (entity or {}).get("name")
+
+
+def _artist_credit(data: dict) -> list[dict] | None:
+    credit = data.get("artist-credit")
+    if not credit:
+        return None
+    return [
+        {
+            "name": c.get("name"),
+            "mbid": (c.get("artist") or {}).get("id"),
+            **({"joinphrase": c["joinphrase"]} if c.get("joinphrase") else {}),
+        }
+        for c in credit
+    ]
+
+
+def credit_name(credit: list[dict] | None) -> str | None:
+    """Full artist name, e.g. "Daft Punk feat. Pharrell Williams"."""
+    if not credit:
+        return None
+    return "".join(f"{c['name']}{c.get('joinphrase', '')}" for c in credit)
+
+
+def _genres(data: dict, limit: int = 8) -> list[str] | None:
+    """Most voted genres, falling back to free-form tags."""
+    items = data.get("genres") or data.get("tags") or []
+    ranked = sorted(items, key=lambda g: -(g.get("count") or 0))
+    return [g["name"] for g in ranked[:limit]] or None
+
+
+def _links(data: dict) -> dict[str, list[str]] | None:
+    links: dict[str, list[str]] = {}
+    for rel in data.get("relations") or []:
+        url = (rel.get("url") or {}).get("resource")
+        if url and not rel.get("ended"):
+            links.setdefault(rel["type"], []).append(url)
+    return links or None
+
+
+def _credits(data: dict) -> list[dict] | None:
+    """People linked to a recording, and to the works it performs."""
+    credits: list[dict] = []
+    for rel in data.get("relations") or []:
+        if rel.get("artist"):
+            credit = {
+                "role": rel["type"],
+                "name": rel["artist"].get("name"),
+                "mbid": rel["artist"].get("id"),
+            }
+            if rel.get("attributes"):  # e.g. the instrument played
+                credit["details"] = rel["attributes"]
+            if credit not in credits:
+                credits.append(credit)
+        elif rel.get("work"):
+            credits.extend(c for c in _credits(rel["work"]) or [] if c not in credits)
+    return credits or None
+
+
+def _release_group(data: dict | None) -> MusicBrainzReleaseGroup | None:
+    if not data:
+        return None
+    return MusicBrainzReleaseGroup(
+        **{
+            **data,
+            "artist-credit": _artist_credit(data),
+            "genres": _genres(data),
+            "links": _links(data),
+        }
+    )
+
+
+def _release_summary(data: dict) -> dict:
+    group = data.get("release-group") or {}
+    summary = {
+        "id": data["id"],
+        "title": data.get("title"),
+        "date": data.get("date"),
+        "country": data.get("country"),
+        "status": data.get("status"),
+        "type": group.get("primary-type"),
+        "secondary_types": group.get("secondary-types"),
+        "release_group_mbid": group.get("id"),
+    }
+    return {k: v for k, v in summary.items() if v}
+
+
+def _first_editions(releases: list[dict]) -> list[dict]:
+    """Oldest official edition of each album, oldest album first."""
+    editions: dict[str, dict] = {}
+    for release in sorted(
+        releases,
+        key=lambda r: (r.get("status") != "Official", r.get("date") or "9999"),
+    ):
+        group = (release.get("release-group") or {}).get("id") or release["id"]
+        editions.setdefault(group, release)
+    return list(editions.values())
+
+
+def _recording(data: dict) -> MusicBrainzRecording:
+    all_releases = data.get("releases") or []
+    releases = _first_editions(all_releases)
+    return MusicBrainzRecording(
+        **{
+            **data,
+            "artist-credit": _artist_credit(data),
+            "genres": _genres(data),
+            "credits": _credits(data),
+            "releases": [_release_summary(r) for r in releases[:MAX_RELEASES]] or None,
+            "release_count": len(all_releases) or None,
+        }
+    )
+
+
+def _release(data: dict) -> MusicBrainzRelease:
+    labels = [
+        {"name": _name(i.get("label")), "catalog_number": i.get("catalog-number")}
+        for i in data.get("label-info") or []
+    ]
+    media = [
+        {
+            "position": m.get("position"),
+            "format": m.get("format"),
+            "track_count": m.get("track-count"),
+            "tracks": [
+                {
+                    "number": t.get("number"),
+                    "title": t.get("title"),
+                    "length": t.get("length"),
+                    "recording_mbid": (t.get("recording") or {}).get("id"),
+                }
+                for t in m.get("tracks") or []
+            ],
+        }
+        for m in data.get("media") or []
+    ]
+    return MusicBrainzRelease(
+        **{
+            **data,
+            "artist-credit": _artist_credit(data),
+            "genres": _genres(data),
+            "label-info": labels or None,
+            "release-group": _release_group(data.get("release-group")),
+            "media": media or None,
+        }
+    )
+
+
+def _artist(data: dict) -> MusicBrainzArtist:
+    aliases = [
+        a["name"]
+        for a in data.get("aliases") or []
+        if a.get("type") != "Search hint"
+        and a["name"].casefold() != data["name"].casefold()
+    ]
+    return MusicBrainzArtist(
+        **{
+            **data,
+            "area": _name(data.get("area")),
+            "begin-area": _name(data.get("begin-area")),
+            "aliases": list(dict.fromkeys(aliases)) or None,
+            "genres": _genres(data),
+            "links": _links(data),
+        }
+    )
+
+
+# --- Requests ---
+
+
+async def _get(path: str, params: dict | None = None, not_found: str = "") -> dict:
+    return await _api.get(
+        path, {"fmt": "json", **(params or {})}, not_found=not_found or None
+    )
+
+
+async def _lookup(entity: str, mbid: str, inc: list[str] | tuple[str, ...]) -> dict:
+    mbid = check_mbid(mbid)
+    params = {"inc": " ".join(inc)} if inc else {}
+    return await _get(f"/{entity}/{mbid}", params, f"No MusicBrainz {entity} {mbid}")
+
+
+async def _search(entity: str, query: str, limit: int, offset: int) -> dict:
+    return await _get(
+        f"/{entity}",
+        {"query": query, "limit": max(1, min(limit, 100)), "offset": max(0, offset)},
+    )
+
+
+async def search_recordings(
+    query: str, limit: int = 25, offset: int = 0
+) -> MusicBrainzSearchResult:
     """Search MusicBrainz for recordings (tracks).
 
     Query syntax: https://musicbrainz.org/doc/Indexed_Search_Syntax
     Examples: 'recording:"One More Time" AND artist:"Daft Punk"',
               'isrc:GBDUW0000053'
     """
-    data = await _get("recording", params={"query": query, "limit": min(limit, 100)})
-    return MusicBrainzSearchResult(**data)
+    data = await _search("recording", query, limit, offset)
+    return MusicBrainzSearchResult(
+        count=data["count"],
+        offset=data["offset"],
+        recordings=[_recording(r) for r in data.get("recordings", [])],
+    )
 
 
-async def search_releases(query: str, limit: int = 25) -> MusicBrainzSearchResult:
+async def search_releases(
+    query: str, limit: int = 25, offset: int = 0
+) -> MusicBrainzSearchResult:
     """Search MusicBrainz for releases (albums)."""
-    data = await _get("release", params={"query": query, "limit": min(limit, 100)})
-    return MusicBrainzSearchResult(**data)
+    data = await _search("release", query, limit, offset)
+    return MusicBrainzSearchResult(
+        count=data["count"],
+        offset=data["offset"],
+        releases=[_release(r) for r in data.get("releases", [])],
+    )
 
 
-async def search_artists(query: str, limit: int = 25) -> MusicBrainzSearchResult:
+async def search_artists(
+    query: str, limit: int = 25, offset: int = 0
+) -> MusicBrainzSearchResult:
     """Search MusicBrainz for artists."""
-    data = await _get("artist", params={"query": query, "limit": min(limit, 100)})
-    return MusicBrainzSearchResult(**data)
+    data = await _search("artist", query, limit, offset)
+    return MusicBrainzSearchResult(
+        count=data["count"],
+        offset=data["offset"],
+        artists=[_artist(a) for a in data.get("artists", [])],
+    )
 
 
 async def get_recording(
-    mbid: str, inc: list[str] | None = None
+    mbid: str, inc: list[str] | tuple[str, ...] = RECORDING_INC
 ) -> MusicBrainzRecording:
-    """Get a recording by MBID.
-
-    Args:
-        mbid: MusicBrainz recording ID.
-        inc: Includes — e.g. ["artists", "releases", "isrcs", "artist-credits"].
-    """
-    params = {}
-    if inc:
-        params["inc"] = "+".join(inc)
-    data = await _get("recording", mbid, params)
-    return MusicBrainzRecording(**data)
+    """Get a recording by MBID, with ISRCs, releases, genres and credits."""
+    return _recording(await _lookup("recording", mbid, inc))
 
 
-async def get_release(mbid: str, inc: list[str] | None = None) -> MusicBrainzRelease:
-    """Get a release by MBID.
-
-    Args:
-        mbid: MusicBrainz release ID.
-        inc: Includes — e.g. ["artists", "labels", "recordings", "release-groups"].
-    """
-    params = {}
-    if inc:
-        params["inc"] = "+".join(inc)
-    data = await _get("release", mbid, params)
-    return MusicBrainzRelease(**data)
+async def get_release(
+    mbid: str, inc: list[str] | tuple[str, ...] = RELEASE_INC
+) -> MusicBrainzRelease:
+    """Get a release by MBID, with labels, release group and tracklist."""
+    return _release(await _lookup("release", mbid, inc))
 
 
-async def get_artist(mbid: str, inc: list[str] | None = None) -> MusicBrainzArtist:
-    """Get an artist by MBID.
-
-    Args:
-        mbid: MusicBrainz artist ID.
-        inc: Includes — e.g. ["aliases", "tags", "ratings", "url-rels"].
-    """
-    params = {}
-    if inc:
-        params["inc"] = "+".join(inc)
-    data = await _get("artist", mbid, params)
-    return MusicBrainzArtist(**data)
+async def get_release_group(
+    mbid: str, inc: list[str] | tuple[str, ...] = RELEASE_GROUP_INC
+) -> MusicBrainzReleaseGroup:
+    """Get a release group (an album, all editions together) by MBID."""
+    group = _release_group(await _lookup("release-group", mbid, inc))
+    assert group is not None
+    return group
 
 
-async def get_release_by_isrc(isrc: str) -> list[dict]:
+async def get_artist(
+    mbid: str, inc: list[str] | tuple[str, ...] = ARTIST_INC
+) -> MusicBrainzArtist:
+    """Get an artist by MBID, with aliases, genres and external links."""
+    return _artist(await _lookup("artist", mbid, inc))
+
+
+async def get_artist_release_groups(
+    artist_mbid: str, type_: str | None = "album", limit: int = 50, offset: int = 0
+) -> dict:
+    """Get an artist's discography, one entry per album rather than per edition."""
+    params: dict = {
+        "artist": check_mbid(artist_mbid),
+        # Like musicbrainz.org: leave out albums that only exist as bootlegs.
+        "release-group-status": "website-default",
+        "limit": max(1, min(limit, 100)),
+        "offset": max(0, offset),
+    }
+    if type_:
+        if type_ not in RELEASE_GROUP_TYPES:
+            raise ValueError(
+                f"type must be one of: {', '.join(sorted(RELEASE_GROUP_TYPES))}"
+            )
+        params["type"] = type_
+    data = await _get("/release-group", params)
+    groups = [_release_group(g) for g in data.get("release-groups", [])]
+    return {
+        "count": data.get("release-group-count"),
+        "offset": data.get("release-group-offset"),
+        "release_groups": sorted(groups, key=lambda g: g.first_release_date or "9999"),
+    }
+
+
+async def get_recordings_by_isrc(isrc: str) -> list[MusicBrainzRecording]:
     """Find recordings by ISRC code.
 
     ISRC is the international standard recording code — useful for
     cross-referencing with Deezer/Spotify data.
     """
-    data = await _get("recording", params={"query": f"isrc:{isrc}"})
-    return data.get("recordings", [])
+    isrc = isrc.replace("-", "").strip().upper()
+    if not _ISRC_RE.fullmatch(isrc):
+        raise ValueError(f"Invalid ISRC (e.g. GBDUW0000053 is expected): {isrc!r}")
+    data = await _get(
+        f"/isrc/{isrc}",
+        {"inc": "artist-credits releases"},
+        f"No MusicBrainz recording with ISRC {isrc}",
+    )
+    return [_recording(r) for r in data.get("recordings", [])]

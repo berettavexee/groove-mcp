@@ -1,0 +1,101 @@
+{
+ "60fa767a-d85d-4991-82bc-4294e0b11ae7": {
+  "artist": {
+   "artist_credit_id": 501,
+   "artists": [
+    {
+     "area": "France",
+     "artist_mbid": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+     "begin_year": 1993,
+     "end_year": 2021,
+     "join_phrase": "",
+     "name": "Daft Punk",
+     "rels": {
+      "free streaming": "https://www.deezer.com/artist/27",
+      "lyrics": "https://www.musixmatch.com/artist/Daft-Punk",
+      "official homepage": "https://daftpunk.com/",
+      "purchase for download": "https://www.qobuz.com/fr-fr/interpreter/daft-punk/36819",
+      "purchase for mail-order": "https://www.cdjapan.co.jp/person/700202980",
+      "social network": "https://www.tiktok.com/@daftpunk",
+      "streaming": "https://www.qobuz.com/fr-fr/interpreter/daft-punk/36819",
+      "wikidata": "https://www.wikidata.org/wiki/Q185828",
+      "youtube": "https://www.youtube.com/channel/UC_kRDKYrUlrbtrSiyu5Tflg"
+     },
+     "type": "Group"
+    }
+   ],
+   "name": "Daft Punk"
+  },
+  "recording": {
+   "isrcs": [
+    "GBDUW0000053",
+    "GBAHT1305744"
+   ],
+   "length": 320746,
+   "name": "One More Time",
+   "rels": [
+    {
+     "artist_mbid": "c2be8eb6-c2e6-4051-898a-7d111e1e5784",
+     "artist_name": "Romanthony",
+     "type": "vocal"
+    }
+   ],
+   "url_rels": [
+    {
+     "type": "streaming",
+     "url": "https://music.apple.com/us/song/697195462"
+    },
+    {
+     "type": "free streaming",
+     "url": "https://open.spotify.com/track/0DiWol3AO6WpXZgp0goxAV"
+    }
+   ]
+  },
+  "release": {
+   "album_artist_name": "Daft Punk",
+   "caa_id": 43702618964,
+   "caa_release_mbid": "6cd30d99-4923-4d5e-8e51-9d87506976f1",
+   "mbid": "bd3bb36e-16c8-438f-850e-dfbf4d1478f0",
+   "name": "Discovery",
+   "release_group_mbid": "48117b90-a16e-34ca-a514-19c702df1158",
+   "year": 2001
+  },
+  "tag": {
+   "artist": [
+    {
+     "artist_mbid": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+     "count": 2,
+     "genre_mbid": "351424dd-91a3-4cf2-9edb-5df647743ec0",
+     "tag": "nu disco"
+    },
+    {
+     "artist_mbid": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+     "count": 2,
+     "tag": "vocoder"
+    }
+   ],
+   "recording": [
+    {
+     "count": 7,
+     "genre_mbid": "89255676-1f14-4dd8-bbad-fca839d6aff4",
+     "tag": "electronic"
+    },
+    {
+     "count": 1,
+     "tag": "elektro"
+    }
+   ],
+   "release_group": [
+    {
+     "count": 1,
+     "tag": "trip-hop"
+    },
+    {
+     "count": 14,
+     "genre_mbid": "89255676-1f14-4dd8-bbad-fca839d6aff4",
+     "tag": "electronic"
+    }
+   ]
+  }
+ }
+}

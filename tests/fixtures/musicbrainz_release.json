@@ -1,0 +1,198 @@
+{
+ "text-representation": {
+  "script": "Latn",
+  "language": "eng"
+ },
+ "disambiguation": "",
+ "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+ "artist-credit": [
+  {
+   "artist": {
+    "sort-name": "Portishead",
+    "country": "GB",
+    "id": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11",
+    "type": "Group",
+    "disambiguation": "",
+    "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+    "name": "Portishead"
+   },
+   "joinphrase": "",
+   "name": "Portishead"
+  }
+ ],
+ "country": "XE",
+ "status": "Official",
+ "release-group": {
+  "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+  "title": "Dummy",
+  "id": "48140466-cff6-3222-bd55-63c27e43190d",
+  "primary-type": "Album",
+  "secondary-type-ids": [],
+  "first-release-date": "1994-08-22",
+  "artist-credit": [
+   {
+    "name": "Portishead",
+    "artist": {
+     "sort-name": "Portishead",
+     "country": "GB",
+     "id": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11",
+     "type": "Group",
+     "disambiguation": "",
+     "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+     "name": "Portishead"
+    },
+    "joinphrase": ""
+   }
+  ],
+  "secondary-types": [],
+  "disambiguation": ""
+ },
+ "quality": "normal",
+ "id": "76df3287-6cda-33eb-8e9a-044b5e15ffdd",
+ "media": [
+  {
+   "format-id": "9712d52a-4509-3d4b-a1a2-67c88c643e31",
+   "track-offset": 0,
+   "format": "CD",
+   "id": "4d3afa53-bd1d-3ea0-8dd1-276c0fc9cf05",
+   "position": 1,
+   "title": "",
+   "tracks": [
+    {
+     "length": 306200,
+     "artist-credit": [
+      {
+       "artist": {
+        "sort-name": "Portishead",
+        "country": "GB",
+        "id": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11",
+        "type": "Group",
+        "disambiguation": "",
+        "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+        "name": "Portishead"
+       },
+       "joinphrase": "",
+       "name": "Portishead"
+      }
+     ],
+     "recording": {
+      "artist-credit": [
+       {
+        "joinphrase": "",
+        "artist": {
+         "type": "Group",
+         "id": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11",
+         "country": "GB",
+         "sort-name": "Portishead",
+         "name": "Portishead",
+         "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+         "disambiguation": ""
+        },
+        "name": "Portishead"
+       }
+      ],
+      "disambiguation": "",
+      "length": 306200,
+      "id": "b5d7d380-f43a-4c1f-a5de-694150b093ac",
+      "title": "Mysterons",
+      "first-release-date": "1994-08-22",
+      "video": false
+     },
+     "number": "1",
+     "id": "17f6c0af-4e48-3810-9d13-17ac5de492df",
+     "position": 1,
+     "title": "Mysterons"
+    },
+    {
+     "recording": {
+      "artist-credit": [
+       {
+        "joinphrase": "",
+        "artist": {
+         "id": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11",
+         "type": "Group",
+         "sort-name": "Portishead",
+         "country": "GB",
+         "name": "Portishead",
+         "disambiguation": "",
+         "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b"
+        },
+        "name": "Portishead"
+       }
+      ],
+      "length": 253760,
+      "disambiguation": "",
+      "title": "Sour Times",
+      "id": "1234a7ae-2af2-4291-aa84-bd0bafe291a1",
+      "first-release-date": "1994-08-22",
+      "video": false
+     },
+     "artist-credit": [
+      {
+       "artist": {
+        "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+        "disambiguation": "",
+        "name": "Portishead",
+        "country": "GB",
+        "sort-name": "Portishead",
+        "type": "Group",
+        "id": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11"
+       },
+       "joinphrase": "",
+       "name": "Portishead"
+      }
+     ],
+     "number": "2",
+     "length": 254000,
+     "id": "e2f611d3-0cc1-3ac2-ad90-d33a02b49c4c",
+     "position": 2,
+     "title": "Sour Times"
+    }
+   ],
+   "track-count": 11
+  }
+ ],
+ "label-info": [
+  {
+   "catalog-number": "828 553-2",
+   "label": {
+    "label-code": 7142,
+    "sort-name": "Go! Beat",
+    "id": "cd275ac6-9af0-4465-895b-462208cb716e",
+    "type": "Original Production",
+    "disambiguation": "subsidiary of Go! Discs; folded into UMG",
+    "type-id": "7aaa37fe-2def-3476-b359-80245850062d",
+    "name": "Go! Beat"
+   }
+  }
+ ],
+ "date": "1994-08-22",
+ "packaging": "Jewel Case",
+ "asin": "B000001FI7",
+ "packaging-id": "ec27701a-4a22-37f4-bfac-6616e0f9750a",
+ "release-events": [
+  {
+   "date": "1994-08-22",
+   "area": {
+    "sort-name": "Europe",
+    "iso-3166-1-codes": [
+     "XE"
+    ],
+    "type": null,
+    "id": "89a675c2-3e37-3518-b83c-418bad59a85a",
+    "type-id": null,
+    "disambiguation": "",
+    "name": "Europe"
+   }
+  }
+ ],
+ "barcode": "042282855329",
+ "title": "Dummy",
+ "cover-art-archive": {
+  "artwork": true,
+  "count": 6,
+  "back": true,
+  "darkened": false,
+  "front": true
+ }
+}

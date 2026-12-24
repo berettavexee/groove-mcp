@@ -1,88 +1,79 @@
 """Last.fm metadata tools for MCP.
 
-Uses the Last.fm API. Requires an API key from https://www.last.fm/api/account/create
+The Last.fm API now requires a paid subscription; these tools are only exposed
+when a key is configured. ListenBrainz covers similar artists and charts for free.
 API docs: https://www.last.fm/api
 """
 
-import httpx
-from pydantic import BaseModel
+from typing import Any
 
-from .cache import cached_get
+from pydantic import BaseModel, field_validator, model_validator
+
 from .config import settings
+from .errors import ConfigurationError, GrooveError
+from .http import ApiClient
 
 LASTFM_API_BASE = "https://ws.audioscrobbler.com/2.0"
 
+_api = ApiClient("lastfm", "Last.fm", LASTFM_API_BASE)
 
-class LastfmTrack(BaseModel):
+
+class LastfmBase(BaseModel):
     name: str
     url: str | None = None
-    duration: int | None = None  # milliseconds
+    mbid: str | None = None  # MusicBrainz ID
     listeners: int | None = None
     playcount: int | None = None
-    mbid: str | None = None  # MusicBrainz ID
 
+    @field_validator("*", mode="before")
+    @classmethod
+    def _empty_as_none(cls, value: Any) -> Any:
+        # Last.fm sends "" in place of an empty object.
+        return None if value == "" else value
+
+
+class LastfmTrack(LastfmBase):
+    duration: int | None = None  # milliseconds
     artist: dict | None = None
     album: dict | None = None
     toptags: dict | None = None
     wiki: dict | None = None
 
 
-class LastfmArtist(BaseModel):
-    name: str
-    url: str | None = None
-    mbid: str | None = None
-    listeners: int | None = None
-    playcount: int | None = None
-
+class LastfmArtist(LastfmBase):
     bio: dict | None = None
     tags: dict | None = None
     similar: dict | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _flatten_stats(cls, data: Any) -> Any:
+        return {**(data.get("stats") or {}), **data}
 
-class LastfmAlbum(BaseModel):
-    name: str
-    url: str | None = None
-    mbid: str | None = None
-    listeners: int | None = None
-    playcount: int | None = None
 
+class LastfmAlbum(LastfmBase):
     artist: str | None = None
     tags: dict | None = None
     wiki: dict | None = None
     tracks: dict | None = None
 
 
+def _check(data: Any) -> None:
+    if "error" in data:
+        raise GrooveError(f"Last.fm API error {data['error']}: {data.get('message')}")
+
+
 async def _get(method: str, params: dict) -> dict:
-    """Make a GET request to the Last.fm API (with caching)."""
     if not settings.lastfm_api_key:
-        raise ValueError(
+        raise ConfigurationError(
             "LASTFM_API_KEY is not set. Get one at https://www.last.fm/api/account/create"
         )
-
-    params = {
-        "method": method,
-        "api_key": settings.lastfm_api_key,
-        "format": "json",
-        **params,
-    }
-
-    async def _fetch() -> dict:
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(LASTFM_API_BASE, params=params)
-            resp.raise_for_status()
-            data = resp.json()
-            if "error" in data:
-                raise ValueError(
-                    f"Last.fm API error {data['error']}: {data.get('message')}"
-                )
-            return data
-
-    if not settings.cache_enabled:
-        return await _fetch()
-
-    # Don't cache the API key in the cache key
-    cache_params = {k: v for k, v in params.items() if k != "api_key"}
-    return await cached_get("lastfm", method, cache_params, _fetch)
+    return await _api.get(
+        "",
+        {"method": method, "format": "json", **params},
+        secret_params={"api_key": settings.lastfm_api_key},
+        check=_check,
+    )
 
 
 async def search_tracks(query: str, limit: int = 25) -> dict:
@@ -95,40 +86,22 @@ async def search_artists(query: str, limit: int = 25) -> dict:
     return await _get("artist.search", {"artist": query, "limit": limit})
 
 
-async def search_albums(query: str, limit: int = 25) -> dict:
-    """Search Last.fm for albums."""
-    return await _get("album.search", {"album": query, "limit": limit})
+async def get_track_info(artist: str, track: str) -> LastfmTrack:
+    """Get detailed info for a track: tags, listeners, playcount, wiki."""
+    data = await _get("track.getInfo", {"artist": artist, "track": track})
+    return LastfmTrack(**data["track"])
 
 
-async def get_track_info(
-    artist: str, track: str, username: str | None = None
-) -> LastfmTrack:
-    """Get detailed info for a track: tags, listeners, playcount, wiki, similar."""
-    params: dict = {"artist": artist, "track": track}
-    if username:
-        params["username"] = username
-    data = await _get("track.getInfo", params)
-    return LastfmTrack(**data.get("track", {}))
-
-
-async def get_artist_info(artist: str, username: str | None = None) -> LastfmArtist:
+async def get_artist_info(artist: str) -> LastfmArtist:
     """Get detailed info for an artist: bio, tags, similar artists, stats."""
-    params: dict = {"artist": artist}
-    if username:
-        params["username"] = username
-    data = await _get("artist.getInfo", params)
-    return LastfmArtist(**data.get("artist", {}))
+    data = await _get("artist.getInfo", {"artist": artist})
+    return LastfmArtist(**data["artist"])
 
 
-async def get_album_info(
-    artist: str, album: str, username: str | None = None
-) -> LastfmAlbum:
+async def get_album_info(artist: str, album: str) -> LastfmAlbum:
     """Get detailed info for an album: tags, wiki, tracklist, stats."""
-    params: dict = {"artist": artist, "album": album}
-    if username:
-        params["username"] = username
-    data = await _get("album.getInfo", params)
-    return LastfmAlbum(**data.get("album", {}))
+    data = await _get("album.getInfo", {"artist": artist, "album": album})
+    return LastfmAlbum(**data["album"])
 
 
 async def get_similar_tracks(artist: str, track: str, limit: int = 10) -> dict:
@@ -141,8 +114,3 @@ async def get_similar_tracks(artist: str, track: str, limit: int = 10) -> dict:
 async def get_similar_artists(artist: str, limit: int = 10) -> dict:
     """Get artists similar to the given artist."""
     return await _get("artist.getSimilar", {"artist": artist, "limit": limit})
-
-
-async def get_top_tags() -> dict:
-    """Get the overall top tags on Last.fm."""
-    return await _get("tag.getTopTags", {})

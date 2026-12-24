@@ -6,11 +6,13 @@ from pathlib import Path
 import pytest
 
 from groove_mcp.cache import (
+    STALE_RETENTION,
     Cache,
     cached_get,
     compute_adaptive_ttl,
     extract_release_date,
 )
+from groove_mcp.config import settings
 
 
 @pytest.fixture
@@ -260,3 +262,56 @@ def test_cache_set_without_date_uses_default(temp_cache):
 
     result = temp_cache.get("deezer", "/track/unknown")
     assert result is not None
+
+
+# --- Freshness of real response shapes ---
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ({"first-release-date": "2000-11-13"}, "2000-11-13"),  # MusicBrainz
+        ({"song": {"release_date": "2001-03-12"}}, "2001-03-12"),  # Genius
+        ({"album": [{"intYearReleased": "2001"}]}, "2001"),  # TheAudioDB, one album
+        # Lists must not live long: a new release may show up in them.
+        ({"album": [{"intYearReleased": "1997"}, {"intYearReleased": "2001"}]}, None),
+        ({"results": [{"releaseDate": "2001-03-12T08:00:00Z"}]}, None),
+        ([{"release_date": "2001-03-12"}], None),
+    ],
+)
+def test_extract_release_date_from_real_shapes(data, expected):
+    assert extract_release_date(data) == expected
+
+
+def test_year_and_month_dates():
+    assert compute_adaptive_ttl("2001-03", default_ttl=1) == 2592000
+
+
+def test_expired_entries_are_kept_as_a_fallback(temp_cache):
+    temp_cache.set("deezer", "/track/1", {"a": 1}, ttl=-10)
+
+    assert temp_cache.get("deezer", "/track/1") is None
+    assert temp_cache.lookup("deezer", "/track/1")[0] == {"a": 1}
+
+
+def test_very_old_entries_are_dropped_on_startup(tmp_path):
+    path = str(tmp_path / "old.db")
+    first = Cache(path)
+    first.set("deezer", "/old", {"a": 1}, ttl=-STALE_RETENTION - 10)
+    first.set("deezer", "/recent", {"a": 1}, ttl=-10)
+    first.close()
+
+    second = Cache(path)
+
+    assert second.lookup("deezer", "/old") is None
+    assert second.lookup("deezer", "/recent") is not None
+
+
+async def test_an_unusable_cache_does_not_prevent_answers(tmp_path, monkeypatch):
+    (tmp_path / "file").write_text("not a directory")
+    monkeypatch.setattr(settings, "cache_db_path", str(tmp_path / "file" / "cache.db"))
+
+    async def fetch():
+        return {"a": 1}
+
+    assert await cached_get("deezer", "/x", None, fetch) == {"a": 1}

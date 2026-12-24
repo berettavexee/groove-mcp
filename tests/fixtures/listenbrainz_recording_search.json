@@ -1,0 +1,34 @@
+[
+ {
+  "recording_name": "One More Time",
+  "recording_mbid": "60fa767a-d85d-4991-82bc-4294e0b11ae7",
+  "release_name": "Discovery",
+  "release_mbid": "bd3bb36e-16c8-438f-850e-dfbf4d1478f0",
+  "artist_credit_name": "Daft Punk",
+  "artist_credit_id": 501
+ },
+ {
+  "recording_name": "One More Time (Daft Punk)",
+  "recording_mbid": "e8749d18-52ca-4407-8d8f-2d5b484eb6ae",
+  "release_name": "Deconstructing Electronics (Piano & Voice)",
+  "release_mbid": "6ca099dd-4b26-4284-b065-5d541df272b5",
+  "artist_credit_name": "Damills",
+  "artist_credit_id": 233055
+ },
+ {
+  "recording_name": "Daft Punk 'One More Time'",
+  "recording_mbid": "0cbd2007-1b7c-4d05-84b1-25ecb6ec0b7d",
+  "release_name": "Volume 2",
+  "release_mbid": "5ae1e018-b6a3-4d3b-bf9a-685e8ccf7b16",
+  "artist_credit_name": "Walt Ribeiro",
+  "artist_credit_id": 1222096
+ },
+ {
+  "recording_name": "One More Time (Daft Punk) / Swoon (Chemical Brothers)",
+  "recording_mbid": "63f639f6-b0a4-4b13-aadd-c65eb3a5ab52",
+  "release_name": "One More Time (Daft Punk) / Swoon (Chemical Brothers)",
+  "release_mbid": "7c120f3b-c2bf-43b7-b0ad-590dd574450b",
+  "artist_credit_name": "Daft Punk & The Chemical Brothers",
+  "artist_credit_id": 2932187
+ }
+]

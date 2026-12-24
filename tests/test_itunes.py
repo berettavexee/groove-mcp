@@ -1,125 +1,80 @@
-"""Tests for iTunes Search API tools."""
-
-from unittest.mock import AsyncMock, patch
-
-import pytest
+"""Tests for iTunes Search API tools, on recorded responses."""
 
 from groove_mcp.itunes import (
-    ITunesAlbum,
-    ITunesArtist,
-    ITunesTrack,
     get_album_tracks,
+    get_artist_albums,
     search_albums,
     search_artists,
     search_tracks,
 )
 
+from .conftest import load
 
-@pytest.fixture
-def mock_httpx():
-    with patch("groove_mcp.itunes.httpx.AsyncClient") as mock:
-        client = AsyncMock()
-        mock.return_value.__aenter__.return_value = client
-        yield client
+API = "https://itunes.apple.com"
 
 
-async def test_search_tracks(mock_httpx):
-    mock_httpx.get.return_value = AsyncMock(
-        json=lambda: {
-            "resultCount": 2,
-            "results": [
-                {
-                    "trackId": 1,
-                    "trackName": "One More Time",
-                    "artistName": "Daft Punk",
-                    "collectionName": "Discovery",
-                    "primaryGenreName": "Dance",
-                    "trackTimeMillis": 320000,
-                    "previewUrl": "https://example.com/preview.m4a",
-                },
-                {
-                    "trackId": 2,
-                    "trackName": "Around the World",
-                    "artistName": "Daft Punk",
-                    "collectionName": "Homework",
-                },
-            ],
-        },
-        raise_for_status=lambda: None,
-    )
+def results(*items):
+    return {"resultCount": len(items), "results": list(items)}
 
-    tracks = await search_tracks("Daft Punk", 10)
-    assert len(tracks) == 2
-    assert isinstance(tracks[0], ITunesTrack)
+
+ALBUM, TRACK = load("itunes_album")["results"][:2]
+ARTIST = {
+    "wrapperType": "artist",
+    "artistType": "Artist",
+    "artistName": "Daft Punk",
+    "artistLinkUrl": "https://music.apple.com/us/artist/daft-punk/5468295?uo=4",
+    "artistId": 5468295,
+    "primaryGenreName": "Dance",
+    "primaryGenreId": 17,
+}
+
+
+async def test_search_tracks(api):
+    api.add(f"{API}/search", results(TRACK))
+
+    tracks = await search_tracks("Daft Punk", 1000, "FR")
+
     assert tracks[0].track_name == "One More Time"
-    assert tracks[0].primary_genre_name == "Dance"
+    assert tracks[0].collection_name == "Discovery"
+    assert tracks[0].artwork_url_100.startswith("https://")
+    assert api.params() == {
+        "term": "Daft Punk",
+        "entity": "song",
+        "limit": "200",
+        "country": "FR",
+    }
 
 
-async def test_search_albums(mock_httpx):
-    mock_httpx.get.return_value = AsyncMock(
-        json=lambda: {
-            "resultCount": 1,
-            "results": [
-                {
-                    "collectionId": 100,
-                    "collectionName": "Discovery",
-                    "artistName": "Daft Punk",
-                    "trackCount": 14,
-                    "copyright": "℗ 2001 Parlophone",
-                    "primaryGenreName": "Dance",
-                    "releaseDate": "2001-03-12T00:00:00Z",
-                }
-            ],
-        },
-        raise_for_status=lambda: None,
-    )
+async def test_search_albums(api):
+    api.add(f"{API}/search", results(ALBUM))
 
     albums = await search_albums("Discovery Daft Punk", 5)
-    assert len(albums) == 1
-    assert isinstance(albums[0], ITunesAlbum)
+
     assert albums[0].collection_name == "Discovery"
     assert albums[0].track_count == 14
 
 
-async def test_search_artists(mock_httpx):
-    mock_httpx.get.return_value = AsyncMock(
-        json=lambda: {
-            "resultCount": 1,
-            "results": [
-                {
-                    "artistId": 500,
-                    "artistName": "Daft Punk",
-                    "primaryGenreName": "Dance",
-                    "artistLinkUrl": "https://music.apple.com/artist/500",
-                }
-            ],
-        },
-        raise_for_status=lambda: None,
-    )
+async def test_search_artists(api):
+    api.add(f"{API}/search", results(ARTIST))
 
     artists = await search_artists("Daft Punk", 5)
-    assert len(artists) == 1
-    assert isinstance(artists[0], ITunesArtist)
+
     assert artists[0].artist_name == "Daft Punk"
 
 
-async def test_get_album_tracks(mock_httpx):
-    mock_httpx.get.return_value = AsyncMock(
-        json=lambda: {
-            "resultCount": 3,
-            "results": [
-                {
-                    "collectionId": 100,
-                    "collectionName": "Discovery",
-                    "wrapperType": "collection",
-                },
-                {"trackId": 1, "trackName": "One More Time", "artistName": "Daft Punk"},
-                {"trackId": 2, "trackName": "Aerodynamic", "artistName": "Daft Punk"},
-            ],
-        },
-        raise_for_status=lambda: None,
-    )
+async def test_get_album_tracks_skips_the_album_itself(api):
+    api.add(f"{API}/lookup", load("itunes_album"))
 
-    tracks = await get_album_tracks(100)
-    assert len(tracks) == 2  # Collection wrapper is filtered out
-    assert tracks[0].track_name == "One More Time"
+    tracks = await get_album_tracks(697194953)
+
+    assert [t.track_name for t in tracks] == ["One More Time", "Aerodynamic"]
+
+
+async def test_get_artist_albums_sends_the_limit(api):
+    # The API stops at 50 albums otherwise.
+    api.add(f"{API}/lookup", results(ARTIST, ALBUM))
+
+    albums = await get_artist_albums(5468295, 150)
+
+    assert [a.collection_name for a in albums] == ["Discovery"]
+    assert api.params()["limit"] == "150"

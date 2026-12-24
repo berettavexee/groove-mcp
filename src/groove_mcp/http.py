@@ -1,0 +1,227 @@
+"""Shared HTTP layer: pooling, rate limiting, retries, caching and safe errors."""
+
+import asyncio
+import logging
+import time
+import weakref
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+
+from .cache import cached_get
+from .config import settings
+from .errors import GrooveError, NotFoundError, UpstreamUnavailableError
+
+# httpx logs full URLs at INFO, including the API keys some services put there.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+DEFAULT_USER_AGENT = "music-metadata-mcp/1.0"
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+MAX_ATTEMPTS = 3
+MAX_RETRY_AFTER = 10.0
+
+_sleep = asyncio.sleep  # replaced in tests
+
+_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _build_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(20.0, connect=10.0),
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+    )
+
+
+def _shared_client() -> httpx.AsyncClient:
+    """One client per event loop, so connections are reused between calls."""
+    loop = asyncio.get_running_loop()
+    client = _clients.get(loop)
+    if client is None or client.is_closed:
+        client = _clients[loop] = _build_client()
+    return client
+
+
+async def close_client() -> None:
+    client = _clients.pop(asyncio.get_running_loop(), None)
+    if client is not None:
+        await client.aclose()
+
+
+class ApiClient:
+    """Read-only JSON client for one service.
+
+    Args:
+        service: Cache namespace, also used to pick the default TTL.
+        label: Human-readable name used in error messages.
+        base_url: Prefix of every request.
+        min_interval: Minimum delay in seconds between two requests.
+        headers: Called for each request, so credentials are read lazily.
+        user_agent: Overrides the generic User-Agent.
+        follow_redirects: Whether redirects are followed or rejected.
+    """
+
+    def __init__(
+        self,
+        service: str,
+        label: str,
+        base_url: str,
+        *,
+        min_interval: float = 0.0,
+        headers: Callable[[], dict[str, str]] | None = None,
+        user_agent: str = DEFAULT_USER_AGENT,
+        follow_redirects: bool = True,
+    ) -> None:
+        self.service = service
+        self.label = label
+        self.base_url = base_url
+        self.min_interval = min_interval
+        self._headers = headers
+        self._user_agent = user_agent
+        self._follow_redirects = follow_redirects
+        self._next_slot = 0.0
+
+    async def get(
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+        *,
+        secret_params: dict[str, str] | None = None,
+        secret_path: str = "",
+        check: Callable[[Any], None] | None = None,
+        transform: Callable[[Any], Any] | None = None,
+        ttl: int | None = None,
+        cache: bool = True,
+        not_found: str | None = None,
+    ) -> Any:
+        """GET a JSON document, from the cache when possible.
+
+        Args:
+            path: Path relative to the base URL.
+            params: Query parameters, part of the cache key.
+            secret_params: Credentials in the query, kept out of the cache key.
+            secret_path: Credential in the path, kept out of the cache key.
+            check: Raises when a payload is an error despite an HTTP 200.
+            transform: Trims the payload before it is cached.
+            ttl: Overrides the adaptive cache lifetime, in seconds.
+            cache: Set to False for live data.
+            not_found: Message of the NotFoundError raised on a 404.
+        """
+
+        async def fetch() -> Any:
+            data = await self._request(
+                f"{self.base_url}{secret_path}{path}",
+                {**(secret_params or {}), **(params or {})},
+                check,
+                not_found,
+            )
+            return transform(data) if transform else data
+
+        if not cache or not settings.cache_enabled:
+            return await fetch()
+        return await cached_get(self.service, path, params, fetch, ttl=ttl)
+
+    async def _request(
+        self,
+        url: str,
+        params: dict[str, Any],
+        check: Callable[[Any], None] | None,
+        not_found: str | None,
+    ) -> Any:
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            await self._throttle()
+            delay = 2.0 ** (attempt - 1)
+            try:
+                return await self._send(url, params, check, not_found)
+            except GrooveError as exc:
+                if not exc.retryable or attempt == MAX_ATTEMPTS:
+                    raise
+                delay = max(delay, getattr(exc, "retry_after", 0.0))
+            await _sleep(delay)
+        raise AssertionError("unreachable")
+
+    async def _send(
+        self,
+        url: str,
+        params: dict[str, Any],
+        check: Callable[[Any], None] | None,
+        not_found: str | None,
+    ) -> Any:
+        headers = {"User-Agent": settings.http_user_agent or self._user_agent}
+        if self._headers:
+            headers.update(self._headers())
+        try:
+            resp = await _shared_client().get(
+                url,
+                params=params or None,
+                headers=headers,
+                follow_redirects=self._follow_redirects,
+            )
+        except httpx.TimeoutException:
+            raise UpstreamUnavailableError(f"{self.label} timed out") from None
+        except httpx.TransportError as exc:
+            raise UpstreamUnavailableError(
+                f"{self.label} is unreachable ({type(exc).__name__})"
+            ) from None
+
+        status = resp.status_code
+        if status == 404:
+            raise NotFoundError(not_found or f"Not found on {self.label}")
+        if status in RETRY_STATUSES:
+            error = UpstreamUnavailableError(
+                f"{self.label} is unavailable or rate limiting (HTTP {status})"
+            )
+            error.retry_after = _retry_after(resp)
+            raise error
+        if status in (401, 403):
+            raise GrooveError(
+                f"{self.label} refused the request (HTTP {status}): "
+                "missing or invalid credentials, or access denied"
+            )
+        if resp.is_redirect:
+            raise GrooveError(f"{self.label} redirects are not allowed")
+        if resp.is_error:
+            raise GrooveError(f"{self.label} returned HTTP {status}{_detail(resp)}")
+
+        if not resp.content.strip():
+            data = None
+        else:
+            try:
+                data = resp.json()
+            except ValueError:
+                raise GrooveError(f"{self.label} returned invalid JSON") from None
+        if check:
+            check(data)
+        return data
+
+    async def _throttle(self) -> None:
+        """Reserve the next request slot. Atomic: no await before the update."""
+        if not self.min_interval:
+            return
+        now = time.monotonic()
+        slot = max(now, self._next_slot)
+        self._next_slot = slot + self.min_interval
+        if slot > now:
+            await _sleep(slot - now)
+
+
+def _retry_after(resp: httpx.Response) -> float:
+    try:
+        seconds = float(resp.headers.get("Retry-After", 0))
+    except ValueError:
+        return 0.0
+    return min(max(seconds, 0.0), MAX_RETRY_AFTER)
+
+
+def _detail(resp: httpx.Response) -> str:
+    """Short error message from a JSON error body, if there is one."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return ""
+    if not isinstance(body, dict):
+        return ""
+    message = body.get("error") or body.get("message")
+    return f": {message[:200]}" if isinstance(message, str) else ""

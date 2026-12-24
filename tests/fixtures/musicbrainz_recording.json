@@ -1,0 +1,561 @@
+{
+ "artist-credit": [
+  {
+   "artist": {
+    "disambiguation": "French electronic duo",
+    "sort-name": "Daft Punk",
+    "genres": [
+     {
+      "id": "bab69b07-8bb9-4415-b666-c37609cef80b",
+      "count": 2,
+      "disambiguation": "",
+      "name": "club"
+     },
+     {
+      "id": "e5bba957-8c91-496a-a675-c6d0c6b51c33",
+      "count": 6,
+      "disambiguation": "",
+      "name": "dance"
+     },
+     {
+      "disambiguation": "",
+      "count": 4,
+      "id": "a04d680b-b5c5-4f6a-87a3-f9f1ff98e3ea",
+      "name": "disco"
+     },
+     {
+      "id": "3976e9ba-16d0-461d-b732-99408a0374ba",
+      "count": 1,
+      "disambiguation": "",
+      "name": "edm"
+     },
+     {
+      "count": 3,
+      "id": "60f00d05-df4d-496e-8f5a-c45c03a56ad4",
+      "disambiguation": "",
+      "name": "electro"
+     },
+     {
+      "name": "electro house",
+      "disambiguation": "",
+      "id": "05247982-e44f-4c58-96f8-a5453be69f5f",
+      "count": 2
+     },
+     {
+      "id": "cae57e98-c939-4b0e-ae49-8e0cb1bdc91d",
+      "count": 1,
+      "disambiguation": "",
+      "name": "electroclash"
+     },
+     {
+      "name": "electronic",
+      "disambiguation": "",
+      "id": "89255676-1f14-4dd8-bbad-fca839d6aff4",
+      "count": 42
+     },
+     {
+      "disambiguation": "",
+      "id": "c4a69842-f891-4569-9506-1882aa5db433",
+      "count": 2,
+      "name": "electronic rock"
+     },
+     {
+      "name": "electronica",
+      "disambiguation": "",
+      "id": "53a3cea3-17af-4421-a07a-5824b540aeb5",
+      "count": 3
+     },
+     {
+      "id": "bb55e7aa-ec06-4605-b867-ee66938713e1",
+      "count": 2,
+      "disambiguation": "",
+      "name": "french electro"
+     },
+     {
+      "name": "french house",
+      "id": "5acda04e-995d-4f79-9a66-5fe6a977ce15",
+      "count": 20,
+      "disambiguation": ""
+     },
+     {
+      "id": "fe4ba6a1-9873-4fd0-a12b-a70c81818514",
+      "count": 2,
+      "disambiguation": "",
+      "name": "funk"
+     },
+     {
+      "name": "house",
+      "id": "a2782cb6-1cd0-477c-a61d-b3f8b42dd1b3",
+      "count": 22,
+      "disambiguation": ""
+     },
+     {
+      "id": "d5c8b95a-fcf6-4c1d-b98c-a7cb4efb494f",
+      "count": 1,
+      "disambiguation": "",
+      "name": "jackin house"
+     },
+     {
+      "count": 2,
+      "id": "351424dd-91a3-4cf2-9edb-5df647743ec0",
+      "disambiguation": "",
+      "name": "nu disco"
+     },
+     {
+      "count": 1,
+      "id": "640fb6e1-c2b9-40be-bbd0-4da3c4d4832c",
+      "disambiguation": "",
+      "name": "organic house"
+     },
+     {
+      "name": "pop",
+      "disambiguation": "",
+      "count": 1,
+      "id": "911c7bbb-172d-4df8-9478-dbff4296e791"
+     },
+     {
+      "disambiguation": "",
+      "count": 1,
+      "id": "31be54b2-4d0c-42df-aa44-c496c7b4c3c3",
+      "name": "r&b"
+     },
+     {
+      "name": "synth-pop",
+      "count": 2,
+      "id": "988e91a3-3341-416d-b7f8-7dbef6848dac",
+      "disambiguation": ""
+     },
+     {
+      "count": 2,
+      "id": "41fe3260-fcc1-450b-bd5a-803886c56912",
+      "disambiguation": "",
+      "name": "techno"
+     },
+     {
+      "name": "trap",
+      "disambiguation": "",
+      "id": "9a339aa8-a0e5-450c-95a7-b11517bb508f",
+      "count": 1
+     }
+    ],
+    "country": "FR",
+    "id": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+    "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+    "type": "Group",
+    "name": "Daft Punk"
+   },
+   "joinphrase": "",
+   "name": "Daft Punk"
+  }
+ ],
+ "relations": [
+  {
+   "begin": null,
+   "target-type": "artist",
+   "type": "producer",
+   "attributes": [],
+   "type-id": "5c0ceac3-feb4-41f0-868d-dc06f6e27fc0",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "ended": false,
+   "end": null,
+   "direction": "backward",
+   "source-credit": "",
+   "target-credit": "",
+   "artist": {
+    "disambiguation": "",
+    "country": "US",
+    "sort-name": "Bangalter, Thomas",
+    "type": "Person",
+    "id": "122a2714-24f8-4046-a532-64064b5076d2",
+    "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+    "name": "Thomas Bangalter"
+   }
+  },
+  {
+   "ended": false,
+   "end": null,
+   "attribute-values": {},
+   "attribute-ids": {},
+   "type": "producer",
+   "attributes": [],
+   "type-id": "5c0ceac3-feb4-41f0-868d-dc06f6e27fc0",
+   "begin": null,
+   "target-type": "artist",
+   "artist": {
+    "id": "83886397-adf2-431a-b841-dc4af744a6cc",
+    "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+    "type": "Person",
+    "name": "Guy‐Manuel de Homem‐Christo",
+    "disambiguation": "",
+    "sort-name": "Homem‐Christo, Guy‐Manuel, de",
+    "country": "FR"
+   },
+   "direction": "backward",
+   "target-credit": "",
+   "source-credit": ""
+  },
+  {
+   "attribute-ids": {},
+   "attribute-values": {},
+   "end": null,
+   "ended": false,
+   "target-type": "artist",
+   "begin": null,
+   "type-id": "0fdbe3c6-7700-4a31-ae54-b53f06ae1cfa",
+   "type": "vocal",
+   "attributes": [],
+   "artist": {
+    "name": "Romanthony",
+    "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+    "id": "c2be8eb6-c2e6-4051-898a-7d111e1e5784",
+    "type": "Person",
+    "sort-name": "Romanthony",
+    "country": "US",
+    "disambiguation": ""
+   },
+   "target-credit": "",
+   "source-credit": "",
+   "direction": "backward"
+  },
+  {
+   "begin": null,
+   "target-type": "work",
+   "attributes": [],
+   "type": "performance",
+   "type-id": "a3005666-a872-32c3-ad06-98af558e99b0",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "ended": false,
+   "end": null,
+   "target-credit": "",
+   "source-credit": "",
+   "direction": "forward",
+   "work": {
+    "iswcs": [
+     "T-071.020.439-9"
+    ],
+    "languages": [
+     "eng"
+    ],
+    "title": "One More Time",
+    "disambiguation": "",
+    "relations": [
+     {
+      "artist": {
+       "disambiguation": "",
+       "country": "US",
+       "sort-name": "Bangalter, Thomas",
+       "type": "Person",
+       "id": "122a2714-24f8-4046-a532-64064b5076d2",
+       "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+       "name": "Thomas Bangalter"
+      },
+      "direction": "backward",
+      "target-credit": "",
+      "source-credit": "",
+      "attribute-values": {},
+      "attribute-ids": {},
+      "ended": false,
+      "end": null,
+      "begin": null,
+      "target-type": "artist",
+      "attributes": [],
+      "type": "composer",
+      "type-id": "d59d99ea-23d4-4a80-b066-edca32ee158f"
+     },
+     {
+      "target-credit": "",
+      "source-credit": "",
+      "direction": "backward",
+      "artist": {
+       "disambiguation": "",
+       "country": "US",
+       "sort-name": "Bangalter, Thomas",
+       "type": "Person",
+       "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+       "id": "122a2714-24f8-4046-a532-64064b5076d2",
+       "name": "Thomas Bangalter"
+      },
+      "type": "writer",
+      "attributes": [],
+      "type-id": "a255bca1-b157-4518-9108-7b147dc3fc68",
+      "begin": null,
+      "target-type": "artist",
+      "ended": false,
+      "end": null,
+      "attribute-values": {},
+      "attribute-ids": {}
+     },
+     {
+      "begin": null,
+      "target-type": "artist",
+      "type": "writer",
+      "attributes": [],
+      "type-id": "a255bca1-b157-4518-9108-7b147dc3fc68",
+      "attribute-values": {},
+      "attribute-ids": {},
+      "ended": false,
+      "end": null,
+      "direction": "backward",
+      "source-credit": "",
+      "target-credit": "",
+      "artist": {
+       "name": "Guy‐Manuel de Homem‐Christo",
+       "type": "Person",
+       "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+       "id": "83886397-adf2-431a-b841-dc4af744a6cc",
+       "country": "FR",
+       "sort-name": "Homem‐Christo, Guy‐Manuel, de",
+       "disambiguation": ""
+      }
+     },
+     {
+      "artist": {
+       "disambiguation": "",
+       "country": "US",
+       "sort-name": "Moore, Anthony Wayne",
+       "type": "Person",
+       "id": "59f8e44c-5206-43f6-8b7b-87c8ea1f658d",
+       "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+       "name": "Anthony Wayne Moore"
+      },
+      "direction": "backward",
+      "target-credit": "",
+      "source-credit": "",
+      "end": null,
+      "ended": false,
+      "attribute-ids": {},
+      "attribute-values": {},
+      "type-id": "a255bca1-b157-4518-9108-7b147dc3fc68",
+      "type": "writer",
+      "attributes": [],
+      "target-type": "artist",
+      "begin": null
+     }
+    ],
+    "language": "eng",
+    "attributes": [],
+    "type": "Song",
+    "id": "4bb47ffc-9006-32cf-8aa9-e213334550dc",
+    "type-id": "f061270a-2fd6-32f1-a641-f0f8676d14e6"
+   }
+  }
+ ],
+ "isrcs": [
+  "GBAHT1305744",
+  "GBDUW0000053"
+ ],
+ "first-release-date": "2000",
+ "video": false,
+ "id": "60fa767a-d85d-4991-82bc-4294e0b11ae7",
+ "length": 320746,
+ "disambiguation": "",
+ "releases": [
+  {
+   "release-group": {
+    "primary-type": "Album",
+    "title": "Discovery",
+    "disambiguation": "",
+    "id": "48117b90-a16e-34ca-a514-19c702df1158",
+    "first-release-date": "2001-02-26",
+    "secondary-types": [],
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "secondary-type-ids": []
+   },
+   "packaging-id": "ec27701a-4a22-37f4-bfac-6616e0f9750a",
+   "quality": "normal",
+   "text-representation": {
+    "language": null,
+    "script": "Latn"
+   },
+   "country": "AU",
+   "status": "Official",
+   "id": "bd3bb36e-16c8-438f-850e-dfbf4d1478f0",
+   "date": "2001-02-26",
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "barcode": "934065017098",
+   "disambiguation": "",
+   "title": "Discovery",
+   "packaging": "Jewel Case"
+  },
+  {
+   "quality": "normal",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "country": "FR",
+   "status": "Official",
+   "packaging-id": "ec27701a-4a22-37f4-bfac-6616e0f9750a",
+   "release-group": {
+    "title": "Discovery",
+    "primary-type": "Album",
+    "disambiguation": "",
+    "id": "48117b90-a16e-34ca-a514-19c702df1158",
+    "secondary-types": [],
+    "first-release-date": "2001-02-26",
+    "secondary-type-ids": [],
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc"
+   },
+   "title": "Discovery",
+   "packaging": "Jewel Case",
+   "disambiguation": "",
+   "barcode": "724384960629",
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "date": "2001-02-26",
+   "id": "d073287b-d1bd-4f11-a933-a4386f8cf701"
+  },
+  {
+   "release-group": {
+    "first-release-date": "2000-09-28",
+    "secondary-types": [],
+    "primary-type-id": "d6038452-8ee0-3f68-affc-2de9a1ede0b9",
+    "secondary-type-ids": [],
+    "title": "One More Time",
+    "primary-type": "Single",
+    "disambiguation": "",
+    "id": "1f63ade9-c584-37c3-84b2-930a7d5c353b"
+   },
+   "packaging-id": "f7101ce3-0384-39ce-9fde-fbbd0044d35f",
+   "text-representation": {
+    "script": "Latn",
+    "language": "eng"
+   },
+   "quality": "normal",
+   "country": "GB",
+   "status": "Promotion",
+   "date": "2000",
+   "status-id": "518ffc83-5cde-34df-8627-81bff5093d92",
+   "id": "4a9e65ec-c732-40a2-b824-4ccb49751717",
+   "disambiguation": "",
+   "barcode": "",
+   "title": "One More Time",
+   "packaging": "Cardboard/Paper Sleeve"
+  },
+  {
+   "release-group": {
+    "secondary-type-ids": [
+     "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1"
+    ],
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "secondary-types": [
+     "Compilation"
+    ],
+    "first-release-date": "2001-06-21",
+    "id": "98e78a20-ef97-4fa7-b007-99f7eb2c656f",
+    "disambiguation": "Portugal",
+    "primary-type": "Album",
+    "title": "Now 4"
+   },
+   "packaging-id": "ec27701a-4a22-37f4-bfac-6616e0f9750a",
+   "text-representation": {
+    "script": "Latn",
+    "language": "eng"
+   },
+   "quality": "normal",
+   "country": "PT",
+   "status": "Official",
+   "id": "b4927a5a-1411-4bd3-86d5-2b2b0c80ce06",
+   "date": "2001-06-21",
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "disambiguation": "",
+   "barcode": "724353440824",
+   "title": "Now 4",
+   "packaging": "Jewel Case"
+  }
+ ],
+ "genres": [
+  {
+   "id": "aac07ae0-8acf-4249-b5c0-2762b53947a2",
+   "count": 1,
+   "disambiguation": "",
+   "name": "big beat"
+  },
+  {
+   "count": 1,
+   "id": "bab69b07-8bb9-4415-b666-c37609cef80b",
+   "disambiguation": "",
+   "name": "club"
+  },
+  {
+   "count": 4,
+   "id": "e5bba957-8c91-496a-a675-c6d0c6b51c33",
+   "disambiguation": "",
+   "name": "dance"
+  },
+  {
+   "id": "a04d680b-b5c5-4f6a-87a3-f9f1ff98e3ea",
+   "count": 3,
+   "disambiguation": "",
+   "name": "disco"
+  },
+  {
+   "name": "electro",
+   "id": "60f00d05-df4d-496e-8f5a-c45c03a56ad4",
+   "count": 1,
+   "disambiguation": ""
+  },
+  {
+   "count": 7,
+   "id": "89255676-1f14-4dd8-bbad-fca839d6aff4",
+   "disambiguation": "",
+   "name": "electronic"
+  },
+  {
+   "disambiguation": "",
+   "id": "53a3cea3-17af-4421-a07a-5824b540aeb5",
+   "count": 2,
+   "name": "electronica"
+  },
+  {
+   "name": "euro house",
+   "disambiguation": "",
+   "count": 1,
+   "id": "8f8cbcde-3948-4be5-8bf0-8073f13e4b60"
+  },
+  {
+   "name": "french house",
+   "id": "5acda04e-995d-4f79-9a66-5fe6a977ce15",
+   "count": 2,
+   "disambiguation": ""
+  },
+  {
+   "name": "house",
+   "disambiguation": "",
+   "count": 9,
+   "id": "a2782cb6-1cd0-477c-a61d-b3f8b42dd1b3"
+  },
+  {
+   "id": "797e2e85-5ffd-495c-a757-8b4079052f0e",
+   "count": 1,
+   "disambiguation": "",
+   "name": "pop rock"
+  },
+  {
+   "count": 1,
+   "id": "70adb285-e1f7-458a-823f-5cbda5e291c4",
+   "disambiguation": "",
+   "name": "progressive house"
+  },
+  {
+   "id": "0e3fc579-2d24-4f20-9dae-736e1ec78798",
+   "count": 1,
+   "disambiguation": "",
+   "name": "rock"
+  },
+  {
+   "disambiguation": "",
+   "id": "7d0c6a6b-5d56-4b1e-a8c7-e32194f246b9",
+   "count": 1,
+   "name": "soft rock"
+  },
+  {
+   "disambiguation": "",
+   "id": "41fe3260-fcc1-450b-bd5a-803886c56912",
+   "count": 2,
+   "name": "techno"
+  }
+ ],
+ "title": "One More Time"
+}

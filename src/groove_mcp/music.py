@@ -1,0 +1,467 @@
+"""Cross-catalog lookups: one call, one merged answer.
+
+Deezer finds the item, then its ISRC or barcode leads to the exact same item in
+MusicBrainz, which gives credits, genres and links to the other sources.
+
+Only the main source is mandatory: any other failure is reported under `sources`
+instead of failing the whole lookup.
+"""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
+
+from . import coverart, deezer, listenbrainz, lrclib, musicbrainz, wikipedia
+from .errors import GrooveError, NotFoundError
+from .matching import similarity, track_score
+from .musicbrainz import credit_name
+from .output import prune
+
+T = TypeVar("T")
+
+MIN_SCORE = 0.6
+CANDIDATES = 15
+
+
+class _Sources:
+    """Runs optional lookups, remembering what each source answered."""
+
+    def __init__(self) -> None:
+        self.status: dict[str, str] = {}
+
+    async def run(self, name: str, call: Awaitable[T]) -> T | None:
+        try:
+            result = await call
+        except NotFoundError as exc:
+            self.status[name] = f"not found: {exc}"
+            return None
+        except (GrooveError, ValueError) as exc:
+            self.status[name] = f"error: {exc}"
+            return None
+        self.status[name] = "ok" if result is not None else "not found"
+        return result
+
+
+def _best(items: list[T], score: Callable[[T], float]) -> T | None:
+    best = max(items, key=score, default=None)
+    return best if best is not None and score(best) >= MIN_SCORE else None
+
+
+def _quote(text: str) -> str:
+    """Quote a value for the search syntaxes of Deezer and MusicBrainz."""
+    return '"' + text.replace("\\", " ").replace('"', " ").strip() + '"'
+
+
+def _names(items: list[dict] | None) -> list[str]:
+    return [i["name"] for i in items or [] if i.get("name")]
+
+
+def _positive(value: Any) -> Any:
+    """Deezer uses 0 for unknown numbers, such as the BPM."""
+    return value or None
+
+
+# --- Tracks ---
+
+
+async def _find_deezer_track(title: str, artist: str | None) -> dict:
+    queries = [f"{artist} {title}" if artist else title]
+    if artist:
+        queries.insert(0, f"artist:{_quote(artist)} track:{_quote(title)}")
+    for query in queries:
+        data = await deezer.search_data(query, "track", CANDIDATES)
+        found = _best(
+            data["data"],
+            lambda t: track_score(title, artist, t["title"], t["artist"]["name"]),
+        )
+        if found:
+            return await deezer.get_track_data(found["id"])
+    raise NotFoundError(f"No Deezer track matching {title!r} by {artist or 'anyone'}")
+
+
+async def _find_recording(
+    title: str | None, artist: str | None, isrc: str | None
+) -> musicbrainz.MusicBrainzRecording:
+    """Find a recording by ISRC, else by name, and load its credits."""
+    found = None
+    if isrc:
+        try:
+            candidates = await musicbrainz.get_recordings_by_isrc(isrc)
+        except NotFoundError:
+            candidates = []
+        found = (
+            max(candidates, key=lambda r: similarity(title, r.title) if title else 0)
+            if candidates
+            else None
+        )
+    if found is None and title and artist:
+        result = await musicbrainz.search_recordings(
+            f"recording:{_quote(title)} AND artist:{_quote(artist)}", CANDIDATES
+        )
+        found = _best(
+            result.recordings or [],
+            lambda r: track_score(title, artist, r.title, credit_name(r.artist_credit)),
+        )
+    if found is None:
+        raise NotFoundError("No matching MusicBrainz recording")
+    return await musicbrainz.get_recording(found.id)
+
+
+async def lookup_track(
+    title: str | None = None,
+    artist: str | None = None,
+    isrc: str | None = None,
+    lyrics: bool = False,
+) -> dict:
+    """Merge everything known about a track.
+
+    Args:
+        title: Track title; required without an ISRC.
+        artist: Artist name, strongly advised with a title.
+        isrc: ISRC code, the most reliable way to identify a track.
+        lyrics: Include the full plain-text lyrics, not only their availability.
+    """
+    if not isrc and not title:
+        raise ValueError("Provide a title (ideally with an artist) or an ISRC")
+
+    sources = _Sources()
+    track = await sources.run(
+        "deezer",
+        deezer.get_track_by_isrc(isrc)
+        if isrc
+        else _find_deezer_track(title or "", artist),
+    )
+    if track:
+        title = track.get("title") or title
+        artist = (track.get("artist") or {}).get("name") or artist
+        isrc = track.get("isrc") or isrc
+    track = track or {}
+    album_ref = track.get("album") or {}
+
+    async def skipped() -> None:
+        return None
+
+    album, recording, words = await asyncio.gather(
+        sources.run("deezer_album", deezer.get_album_data(album_ref["id"]))
+        if album_ref.get("id")
+        else skipped(),
+        sources.run("musicbrainz", _find_recording(title, artist, isrc)),
+        sources.run(
+            "lrclib",
+            lrclib.get_lyrics(title, artist, duration=track.get("duration")),
+        )
+        if title and artist
+        else skipped(),
+    )
+    if not track and recording is None:
+        details = "; ".join(f"{k}: {v}" for k, v in sources.status.items())
+        raise NotFoundError(f"Track not found ({details})")
+
+    album = album or {}
+    mb = recording.model_dump() if recording else {}
+    if words is None and mb and not track:  # unknown to Deezer: names come from MB
+        title, artist = mb["title"], credit_name(mb["artist_credit"])
+        words = await sources.run("lrclib", lrclib.get_lyrics(title, artist or ""))
+    releases = mb.get("releases") or [{}]
+    # The same recording is on many albums: use the one Deezer mentions.
+    if album_ref.get("title"):
+        releases = [
+            _best(releases, lambda r: similarity(album_ref["title"], r.get("title")))
+            or {}
+        ]
+    length = mb.get("length")
+
+    return prune(
+        {
+            "title": title or mb.get("title"),
+            "artist": artist or credit_name(mb.get("artist_credit")),
+            "contributors": _names(track.get("contributors"))[1:],
+            "album": album_ref.get("title") or releases[0].get("title"),
+            "album_type": album.get("record_type") or releases[0].get("type"),
+            "track_position": track.get("track_position"),
+            "duration_seconds": track.get("duration")
+            or (round(length / 1000) if length else None),
+            "isrc": isrc,
+            "release_date": track.get("release_date"),
+            "first_release_date": mb.get("first_release_date"),
+            "label": album.get("label"),
+            "genres": mb.get("genres")
+            or _names((album.get("genres") or {}).get("data")),
+            "bpm": _positive(track.get("bpm")),
+            "explicit": track.get("explicit_lyrics"),
+            "deezer_rank": track.get("rank"),
+            "credits": mb.get("credits"),
+            "cover_url": album.get("cover_xl") or album_ref.get("cover_xl"),
+            "lyrics": {
+                "lrclib_id": words.id,
+                "instrumental": words.instrumental,
+                "synced_available": bool(words.synced_lyrics),
+                "text": words.plain_lyrics if lyrics else None,
+            }
+            if words
+            else None,
+            "ids": {
+                "deezer_track": track.get("id"),
+                "deezer_album": album_ref.get("id"),
+                "deezer_artist": (track.get("artist") or {}).get("id"),
+                "musicbrainz_recording": mb.get("id"),
+                "musicbrainz_release_group": releases[0].get("release_group_mbid"),
+                "musicbrainz_artists": [
+                    c["mbid"] for c in mb.get("artist_credit") or []
+                ],
+            },
+            "deezer_url": track.get("link"),
+            "sources": sources.status,
+        }
+    )
+
+
+# --- Albums ---
+
+
+async def _find_deezer_album(title: str, artist: str | None) -> dict:
+    data = await deezer.search_data(
+        f"{artist} {title}" if artist else title, "album", CANDIDATES
+    )
+    found = _best(
+        data["data"],
+        lambda a: track_score(title, artist, a["title"], a["artist"]["name"]),
+    )
+    if found is None:
+        raise NotFoundError(
+            f"No Deezer album matching {title!r} by {artist or 'anyone'}"
+        )
+    return await deezer.get_album_data(found["id"])
+
+
+async def _find_release_group(
+    title: str | None, artist: str | None, upc: str | None
+) -> musicbrainz.MusicBrainzReleaseGroup:
+    """Find an album by barcode, else by name, all editions together."""
+    queries = []
+    if upc:
+        queries.append((f"barcode:{upc.lstrip('0')} OR barcode:{upc}", True))
+    if title and artist:
+        queries.append((f"release:{_quote(title)} AND artist:{_quote(artist)}", False))
+    for query, exact in queries:
+        result = await musicbrainz.search_releases(query, CANDIDATES)
+        releases = [r for r in result.releases or [] if r.release_group]
+        if exact:
+            found = releases[0] if releases else None
+        else:
+            found = _best(
+                releases,
+                lambda r: track_score(
+                    title or "", artist, r.title, credit_name(r.artist_credit)
+                ),
+            )
+        if found:
+            return await musicbrainz.get_release_group(found.release_group.id)
+    raise NotFoundError("No matching MusicBrainz album")
+
+
+async def lookup_album(
+    title: str | None = None,
+    artist: str | None = None,
+    upc: str | None = None,
+    lang: str = "en",
+) -> dict:
+    """Merge everything known about an album.
+
+    Args:
+        title: Album title; required without a UPC.
+        artist: Artist name, strongly advised with a title.
+        upc: UPC/EAN barcode, the most reliable way to identify an album.
+        lang: Language of the Wikipedia summary.
+    """
+    if not upc and not title:
+        raise ValueError("Provide a title (ideally with an artist) or a UPC barcode")
+    if upc and not (upc := upc.replace(" ", "")).isdecimal():
+        raise ValueError(f"Invalid UPC/EAN barcode (digits are expected): {upc!r}")
+
+    sources = _Sources()
+    album = await sources.run(
+        "deezer",
+        deezer.get_album_by_upc(upc)
+        if upc
+        else _find_deezer_album(title or "", artist),
+    )
+    if album:
+        title = album.get("title") or title
+        artist = (album.get("artist") or {}).get("name") or artist
+        upc = album.get("upc") or upc
+    group = await sources.run("musicbrainz", _find_release_group(title, artist, upc))
+    if not album and group is None:
+        details = "; ".join(f"{k}: {v}" for k, v in sources.status.items())
+        raise NotFoundError(f"Album not found ({details})")
+
+    album = album or {}
+    summary = None
+    if group:
+        summary = await sources.run(
+            "wikipedia", wikipedia.get_summary_from_links(group.links, lang)
+        )
+    mb = group.model_dump() if group else {}
+    tracks = (album.get("tracks") or {}).get("data") or []
+
+    return prune(
+        {
+            "title": title or mb.get("title"),
+            "artist": artist or credit_name(mb.get("artist_credit")),
+            "type": mb.get("primary_type") or album.get("record_type"),
+            "secondary_types": mb.get("secondary_types"),
+            "release_date": album.get("release_date"),
+            "first_release_date": mb.get("first_release_date"),
+            "label": album.get("label"),
+            "upc": upc,
+            "genres": mb.get("genres")
+            or _names((album.get("genres") or {}).get("data")),
+            "duration_seconds": album.get("duration"),
+            "track_count": album.get("nb_tracks"),
+            "tracks": [
+                {
+                    "title": t.get("title"),
+                    "duration_seconds": t.get("duration"),
+                    "deezer_id": t.get("id"),
+                }
+                for t in tracks
+            ],
+            "deezer_fans": album.get("fans"),
+            "cover_url": album.get("cover_xl")
+            or (
+                coverart.front_cover_url(mb["id"], 1200, "release-group")
+                if mb
+                else None
+            ),
+            "wikipedia": summary.model_dump() if summary else None,
+            "links": mb.get("links"),
+            "ids": {
+                "deezer_album": album.get("id"),
+                "deezer_artist": (album.get("artist") or {}).get("id"),
+                "musicbrainz_release_group": mb.get("id"),
+                "musicbrainz_artists": [
+                    c["mbid"] for c in mb.get("artist_credit") or []
+                ],
+            },
+            "deezer_url": album.get("link"),
+            "sources": sources.status,
+        }
+    )
+
+
+# --- Artists ---
+
+
+async def _find_deezer_artist(name: str) -> dict:
+    data = await deezer.search_data(name, "artist", CANDIDATES)
+    # Homonyms are common: among equally good names, take the most followed.
+    found = max(
+        (a for a in data["data"] if similarity(name, a["name"]) >= 0.8),
+        key=lambda a: (round(similarity(name, a["name"]), 2), a.get("nb_fan") or 0),
+        default=None,
+    )
+    if found is None:
+        raise NotFoundError(f"No Deezer artist named {name!r}")
+    return found
+
+
+async def _find_mb_artist(name: str) -> musicbrainz.MusicBrainzArtist:
+    result = await musicbrainz.search_artists(
+        f"artist:{_quote(name)} OR alias:{_quote(name)}", CANDIDATES
+    )
+    # Results are sorted by relevance; an alias may legitimately differ a lot.
+    candidates = result.artists or []
+    found = next(
+        (
+            a
+            for a in candidates
+            if max(similarity(name, n) for n in (a.name, *(a.aliases or []))) >= 0.8
+        ),
+        None,
+    )
+    if found is None:
+        raise NotFoundError(f"No MusicBrainz artist named {name!r}")
+    return await musicbrainz.get_artist(found.id)
+
+
+async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
+    """Merge everything known about an artist.
+
+    Args:
+        name: Artist or band name.
+        lang: Language of the Wikipedia biography.
+        limit: Maximum number of top tracks, albums and similar artists.
+    """
+    limit = max(1, min(limit, 50))
+    sources = _Sources()
+    dz, mb_artist = await asyncio.gather(
+        sources.run("deezer", _find_deezer_artist(name)),
+        sources.run("musicbrainz", _find_mb_artist(name)),
+    )
+    if dz is None and mb_artist is None:
+        details = "; ".join(f"{k}: {v}" for k, v in sources.status.items())
+        raise NotFoundError(f"Artist not found ({details})")
+
+    async def skipped() -> None:
+        return None
+
+    mbid = mb_artist.id if mb_artist else None
+    top, albums, bio, similar = await asyncio.gather(
+        sources.run("deezer_top", deezer.get_artist_top_data(dz["id"], limit))
+        if dz
+        else skipped(),
+        sources.run(
+            "musicbrainz_albums", musicbrainz.get_artist_release_groups(mbid, "album")
+        )
+        if mbid
+        else skipped(),
+        sources.run(
+            "wikipedia", wikipedia.get_summary_from_links(mb_artist.links, lang)
+        )
+        if mb_artist
+        else skipped(),
+        sources.run("listenbrainz", listenbrainz.get_similar_artists(mbid, limit))
+        if mbid
+        else skipped(),
+    )
+    dz = dz or {}
+    mb = mb_artist.model_dump() if mb_artist else {}
+    studio_albums = [
+        g for g in (albums or {}).get("release_groups", []) if not g.secondary_types
+    ]
+
+    return prune(
+        {
+            "name": mb.get("name") or dz.get("name"),
+            "type": mb.get("type"),
+            "disambiguation": mb.get("disambiguation"),
+            "country": mb.get("country"),
+            "area": mb.get("area"),
+            "begin_area": mb.get("begin_area"),
+            "life_span": mb.get("life_span"),
+            "aliases": (mb.get("aliases") or [])[:10],
+            "genres": mb.get("genres"),
+            "wikipedia": bio.model_dump() if bio else None,
+            "deezer_fans": dz.get("nb_fan"),
+            "picture_url": dz.get("picture_xl"),
+            "studio_albums": [
+                {"title": g.title, "date": g.first_release_date, "mbid": g.id}
+                for g in studio_albums
+            ],
+            "top_tracks": [
+                {
+                    "title": t.get("title"),
+                    "album": (t.get("album") or {}).get("title"),
+                    "deezer_id": t.get("id"),
+                }
+                for t in (top or {}).get("data", [])
+            ],
+            "similar_artists": [
+                {"name": a.name, "mbid": a.artist_mbid} for a in similar or []
+            ],
+            "links": mb.get("links"),
+            "ids": {"deezer_artist": dz.get("id"), "musicbrainz_artist": mbid},
+            "deezer_url": dz.get("link"),
+            "sources": sources.status,
+        }
+    )

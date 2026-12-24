@@ -1,16 +1,16 @@
 [project]
 name = "groove-mcp"
-version = "0.1.0"
-description = "MCP server for music metadata search — Deezer & Last.fm"
+version = "0.2.0"
+description = "MCP server for music metadata — Deezer, MusicBrainz, ListenBrainz, lyrics, cover art and more"
 readme = "README.md"
 requires-python = ">=3.12"
 license = {text = "MIT"}
 authors = [
     {name = "berettavexee"}
 ]
-keywords = ["mcp", "music", "metadata", "deezer", "lastfm"]
+keywords = ["mcp", "music", "metadata", "deezer", "musicbrainz", "listenbrainz", "lyrics"]
 dependencies = [
-    "mcp>=1.0.0",
+    "mcp>=2.0.0,<3",
     "httpx>=0.27.0",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
@@ -42,4 +42,7 @@ select = ["E4", "E7", "E9", "F", "I", "N", "W"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-m 'not live'"
+markers = ["live: calls the real APIs (run with -m live)"]
 testpaths = ["tests"]

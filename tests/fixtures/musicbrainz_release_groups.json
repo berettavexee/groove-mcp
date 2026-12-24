@@ -1,0 +1,36 @@
+{
+ "release-group-offset": 0,
+ "release-groups": [
+  {
+   "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+   "secondary-type-ids": [],
+   "title": "Homework",
+   "first-release-date": "1997-01-20",
+   "id": "00054665-89fa-33d5-a8f0-1728ea8c32c3",
+   "primary-type": "Album",
+   "secondary-types": [],
+   "disambiguation": ""
+  },
+  {
+   "first-release-date": "2001-02-26",
+   "title": "Discovery",
+   "secondary-type-ids": [],
+   "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+   "disambiguation": "",
+   "secondary-types": [],
+   "id": "48117b90-a16e-34ca-a514-19c702df1158",
+   "primary-type": "Album"
+  },
+  {
+   "id": "f9e8042a-674e-3f01-80ec-7f0ab1c537df",
+   "primary-type": "Album",
+   "disambiguation": "",
+   "secondary-types": [],
+   "secondary-type-ids": [],
+   "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+   "title": "Human After All",
+   "first-release-date": "2005-03-01"
+  }
+ ],
+ "release-group-count": 53
+}

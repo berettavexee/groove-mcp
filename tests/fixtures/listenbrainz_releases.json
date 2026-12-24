@@ -1,0 +1,50 @@
+{
+ "payload": {
+  "count": 2,
+  "from_ts": 1009843200,
+  "last_updated": 1790512408,
+  "offset": 0,
+  "range": "all_time",
+  "releases": [
+   {
+    "artist_mbids": [
+     "3a07764c-7cc5-42e9-8205-3de7532f4771"
+    ],
+    "artist_name": "Pretty Lights",
+    "artists": [
+     {
+      "artist_credit_name": "Pretty Lights",
+      "artist_mbid": "3a07764c-7cc5-42e9-8205-3de7532f4771",
+      "join_phrase": ""
+     }
+    ],
+    "caa_id": 23255889740,
+    "caa_release_mbid": "dda07cd4-efaa-400a-8151-08c29729604a",
+    "listen_count": 1699,
+    "release_mbid": "dda07cd4-efaa-400a-8151-08c29729604a",
+    "release_name": "Filling Up the City Skies"
+   },
+   {
+    "artist_mbids": [
+     "a8b39181-6939-451e-9641-2db231b73706"
+    ],
+    "artist_name": "Abakus",
+    "artists": [
+     {
+      "artist_credit_name": "Abakus",
+      "artist_mbid": "a8b39181-6939-451e-9641-2db231b73706",
+      "join_phrase": ""
+     }
+    ],
+    "caa_id": 3984827641,
+    "caa_release_mbid": "6122ca09-a4ca-4d13-96c5-2b1ea502e7f5",
+    "listen_count": 1489,
+    "release_mbid": "6122ca09-a4ca-4d13-96c5-2b1ea502e7f5",
+    "release_name": "Silent Geometry"
+   }
+  ],
+  "to_ts": 1790468020,
+  "total_release_count": 13261,
+  "user_id": "someone"
+ }
+}

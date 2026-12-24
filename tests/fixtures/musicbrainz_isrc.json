@@ -1,0 +1,28 @@
+{
+ "isrc": "GBDUW0000053",
+ "recordings": [
+  {
+   "disambiguation": "",
+   "length": 320746,
+   "id": "60fa767a-d85d-4991-82bc-4294e0b11ae7",
+   "first-release-date": "2000",
+   "title": "One More Time",
+   "video": false,
+   "artist-credit": [
+    {
+     "name": "Daft Punk",
+     "artist": {
+      "disambiguation": "French electronic duo",
+      "name": "Daft Punk",
+      "id": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+      "country": "FR",
+      "type": "Group",
+      "sort-name": "Daft Punk",
+      "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b"
+     },
+     "joinphrase": ""
+    }
+   ]
+  }
+ ]
+}

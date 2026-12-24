@@ -1,17 +1,18 @@
 """iTunes Search API tools for MCP.
 
 Apple's iTunes Search API — no authentication required.
-API docs: https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/
+API docs: https://performance-partners.apple.com/search-api
 """
 
-import httpx
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
-from .cache import cached_get
-from .config import settings
+from .http import ApiClient
 
 ITUNES_SEARCH_BASE = "https://itunes.apple.com"
+MAX_RESULTS = 200
+
+_api = ApiClient("itunes", "iTunes", ITUNES_SEARCH_BASE)
 
 
 class ITunesBase(BaseModel):
@@ -61,102 +62,61 @@ class ITunesArtist(ITunesBase):
     primary_genre_id: int | None = None
 
 
-class ITunesSearchResult(ITunesBase):
-    result_count: int
-    results: list[dict]
+def _clamp(limit: int) -> int:
+    return max(1, min(limit, MAX_RESULTS))
 
 
-async def _search(
-    term: str, entity: str, limit: int = 25, country: str = "US"
-) -> ITunesSearchResult:
-    """Make a search request to the iTunes API (with caching)."""
+async def _search(term: str, entity: str, limit: int, country: str) -> list[dict]:
     params = {
         "term": term,
         "entity": entity,
-        "limit": min(limit, 200),
+        "limit": _clamp(limit),
         "country": country,
     }
-
-    async def _fetch() -> dict:
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(f"{ITUNES_SEARCH_BASE}/search", params=params)
-            resp.raise_for_status()
-            return resp.json()
-
-    if not settings.cache_enabled:
-        return ITunesSearchResult(**await _fetch())
-
-    data = await cached_get("itunes", "/search", params, _fetch)
-    return ITunesSearchResult(**data)
+    return (await _api.get("/search", params))["results"]
 
 
-async def _lookup(id_: int, entity: str, country: str = "US") -> ITunesSearchResult:
-    """Make a lookup request to the iTunes API (with caching)."""
-    params = {"id": id_, "entity": entity, "country": country}
-
-    async def _fetch() -> dict:
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(f"{ITUNES_SEARCH_BASE}/lookup", params=params)
-            resp.raise_for_status()
-            return resp.json()
-
-    if not settings.cache_enabled:
-        return ITunesSearchResult(**await _fetch())
-
-    data = await cached_get("itunes", "/lookup", params, _fetch)
-    return ITunesSearchResult(**data)
+async def _lookup(id_: int, entity: str, limit: int, country: str) -> list[dict]:
+    params = {
+        "id": id_,
+        "entity": entity,
+        "limit": _clamp(limit),  # defaults to 50 when omitted
+        "country": country,
+    }
+    return (await _api.get("/lookup", params))["results"]
 
 
 async def search_tracks(
     query: str, limit: int = 25, country: str = "US"
 ) -> list[ITunesTrack]:
     """Search iTunes for tracks."""
-    result = await _search(query, "song", limit, country)
-    return [ITunesTrack(**r) for r in result.results]
+    return [ITunesTrack(**r) for r in await _search(query, "song", limit, country)]
 
 
 async def search_albums(
     query: str, limit: int = 25, country: str = "US"
 ) -> list[ITunesAlbum]:
     """Search iTunes for albums."""
-    result = await _search(query, "album", limit, country)
-    return [ITunesAlbum(**r) for r in result.results]
+    return [ITunesAlbum(**r) for r in await _search(query, "album", limit, country)]
 
 
 async def search_artists(
     query: str, limit: int = 25, country: str = "US"
 ) -> list[ITunesArtist]:
     """Search iTunes for artists."""
-    result = await _search(query, "musicArtist", limit, country)
-    return [ITunesArtist(**r) for r in result.results]
-
-
-async def lookup_track(track_id: int, country: str = "US") -> ITunesTrack | None:
-    """Look up a track by its iTunes ID."""
-    result = await _lookup(track_id, "song", country)
-    if result.results:
-        return ITunesTrack(**result.results[0])
-    return None
-
-
-async def lookup_album(album_id: int, country: str = "US") -> ITunesAlbum | None:
-    """Look up an album by its iTunes ID."""
-    result = await _lookup(album_id, "album", country)
-    if result.results:
-        return ITunesAlbum(**result.results[0])
-    return None
+    results = await _search(query, "musicArtist", limit, country)
+    return [ITunesArtist(**r) for r in results]
 
 
 async def get_album_tracks(album_id: int, country: str = "US") -> list[ITunesTrack]:
     """Get all tracks from an album."""
-    result = await _lookup(album_id, "song", country)
-    return [ITunesTrack(**r) for r in result.results if "trackName" in r]
+    results = await _lookup(album_id, "song", MAX_RESULTS, country)
+    return [ITunesTrack(**r) for r in results if "trackName" in r]
 
 
 async def get_artist_albums(
     artist_id: int, limit: int = 25, country: str = "US"
 ) -> list[ITunesAlbum]:
-    """Get all albums from an artist."""
-    result = await _lookup(artist_id, "album", country)
-    albums = [ITunesAlbum(**r) for r in result.results if "collectionType" in r]
-    return albums[:limit]
+    """Get albums from an artist (up to 200)."""
+    results = await _lookup(artist_id, "album", limit, country)
+    return [ITunesAlbum(**r) for r in results if "collectionType" in r]

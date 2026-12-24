@@ -1,0 +1,38 @@
+[
+ {
+  "id": 7737332,
+  "name": "One More Time",
+  "trackName": "One More Time",
+  "artistName": "Daft Punk",
+  "albumName": "Discovery: US Advance CD",
+  "duration": 320.0,
+  "instrumental": false,
+  "hasWordSync": true,
+  "plainLyrics": "(lyrics)",
+  "syncedLyrics": "[00:01.00] (lyrics)"
+ },
+ {
+  "id": 4670284,
+  "name": "One More Time",
+  "trackName": "One More Time",
+  "artistName": "Daft Punk",
+  "albumName": "ID&T Top 500 Dance Tracks",
+  "duration": 367.0,
+  "instrumental": false,
+  "hasWordSync": false,
+  "plainLyrics": "(lyrics)",
+  "syncedLyrics": "[00:01.00] (lyrics)"
+ },
+ {
+  "id": 5144563,
+  "name": "One More Time",
+  "trackName": "One More Time",
+  "artistName": "Daft Punk",
+  "albumName": "Discovery (96kHz)",
+  "duration": 320.0,
+  "instrumental": false,
+  "hasWordSync": true,
+  "plainLyrics": "(lyrics)",
+  "syncedLyrics": "[00:01.00] (lyrics)"
+ }
+]

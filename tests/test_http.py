@@ -1,0 +1,174 @@
+"""Tests for the shared HTTP layer."""
+
+import httpx
+import pytest
+
+from groove_mcp.cache import collect_stale_notes, get_cache
+from groove_mcp.config import settings
+from groove_mcp.errors import GrooveError, NotFoundError, UpstreamUnavailableError
+from groove_mcp.http import MAX_ATTEMPTS, ApiClient
+
+URL = "https://api.example/item"
+
+
+@pytest.fixture
+def client():
+    return ApiClient("test", "Example", "https://api.example")
+
+
+async def test_second_call_is_served_from_the_cache(api, client):
+    api.add(URL, {"a": 1})
+
+    assert await client.get("/item", {"q": "x"}) == {"a": 1}
+    assert await client.get("/item", {"q": "x"}) == {"a": 1}
+    assert len(api.requests) == 1
+
+
+async def test_live_data_is_never_cached(api, client):
+    api.add(URL, {"a": 1})
+    api.add(URL, {"a": 2})
+
+    assert await client.get("/item", cache=False) == {"a": 1}
+    assert await client.get("/item", cache=False) == {"a": 2}
+
+
+async def test_cache_can_be_disabled(api, client, monkeypatch):
+    monkeypatch.setattr(settings, "cache_enabled", False)
+    api.add(URL, {"a": 1})
+
+    await client.get("/item")
+    await client.get("/item")
+
+    assert len(api.requests) == 2
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+async def test_transient_statuses_are_retried(api, client, status):
+    api.add(URL, status=status)
+    api.add(URL, {"a": 1})
+
+    assert await client.get("/item") == {"a": 1}
+    assert api.sleeps == [1.0]
+
+
+async def test_timeouts_are_retried_then_reported(api, client):
+    api.add(URL, error=httpx.ConnectTimeout("boom"))
+
+    with pytest.raises(UpstreamUnavailableError, match="Example timed out"):
+        await client.get("/item")
+    assert len(api.requests) == MAX_ATTEMPTS
+    assert api.sleeps == [1.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    ("header", "delay"), [("4", 4.0), ("3600", 10.0), ("Wed, 21 Oct", 1.0)]
+)
+async def test_retry_after_is_honored_within_reason(api, client, header, delay):
+    api.add(URL, status=429, headers={"Retry-After": header})
+    api.add(URL, {})
+
+    await client.get("/item")
+
+    assert api.sleeps == [delay]
+
+
+async def test_not_found_is_not_retried(api, client):
+    api.add(URL, status=404)
+
+    with pytest.raises(NotFoundError, match="No such item"):
+        await client.get("/item", not_found="No such item")
+    assert len(api.requests) == 1
+
+
+async def test_client_errors_carry_the_reason_given_by_the_api(api, client):
+    api.add(URL, {"error": "range is invalid"}, status=400)
+
+    with pytest.raises(GrooveError, match="HTTP 400: range is invalid"):
+        await client.get("/item")
+
+
+async def test_invalid_json_is_reported(api, client):
+    api.add(URL, content=b"<html>")
+
+    with pytest.raises(GrooveError, match="invalid JSON"):
+        await client.get("/item")
+
+
+async def test_empty_body_is_none(api, client):
+    api.add(URL, content=b"")
+
+    assert await client.get("/item") is None
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 503])
+async def test_secrets_never_leak(api, client, caplog, status):
+    caplog.set_level("DEBUG")
+    api.add("https://api.example/KEY/item", status=status)
+
+    with pytest.raises(GrooveError) as exc_info:
+        await client.get(
+            "/item", secret_path="/KEY", secret_params={"api_key": "SECRET"}
+        )
+
+    messages = " ".join(r.getMessage() for r in caplog.records if r.name != "httpcore")
+    for secret in ("KEY", "SECRET"):
+        assert secret not in str(exc_info.value)
+        assert secret not in messages
+    # The original exception holds the URL, and could end up in a traceback.
+    assert exc_info.value.__cause__ is None
+
+
+async def test_secrets_are_not_part_of_the_cache_key(api, client):
+    api.add(URL, {"a": 1})
+
+    await client.get("/item", secret_params={"api_key": "old"})
+    await client.get("/item", secret_params={"api_key": "new"})
+
+    assert len(api.requests) == 1
+
+
+async def test_requests_are_spaced(api):
+    client = ApiClient("test", "Example", "https://api.example", min_interval=5)
+    api.add(URL, {})
+
+    for _ in range(3):
+        await client.get("/item", cache=False)
+
+    assert api.sleeps == [pytest.approx(5, abs=0.5), pytest.approx(10, abs=0.5)]
+
+
+async def test_expired_data_is_served_when_the_api_is_down(api, client):
+    get_cache().set("test", "/item", {"a": 1}, ttl=-10)
+    api.add(URL, status=503)
+
+    with collect_stale_notes() as notes:
+        assert await client.get("/item") == {"a": 1}
+
+    assert len(notes) == 1
+    assert "may be outdated" in notes[0]
+
+
+async def test_expired_data_does_not_hide_a_real_error(api, client):
+    get_cache().set("test", "/item", {"a": 1}, ttl=-10)
+    api.add(URL, status=404)
+
+    with pytest.raises(NotFoundError):
+        await client.get("/item")
+
+
+async def test_expired_data_is_refreshed(api, client):
+    get_cache().set("test", "/item", {"a": 1}, ttl=-10)
+    api.add(URL, {"a": 2})
+
+    assert await client.get("/item") == {"a": 2}
+    assert get_cache().get("test", "/item") == {"a": 2}
+
+
+async def test_user_agent(api, client, monkeypatch):
+    api.add(URL, {})
+    await client.get("/item", cache=False)
+    monkeypatch.setattr(settings, "http_user_agent", "custom/1.0")
+    await client.get("/item", cache=False)
+
+    agents = [r.headers["User-Agent"] for r in api.requests]
+    assert agents == ["music-metadata-mcp/1.0", "custom/1.0"]

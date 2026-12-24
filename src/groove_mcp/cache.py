@@ -1,7 +1,8 @@
 """SQLite cache for groove-mcp.
 
 Caches API responses to reduce latency, respect rate limits, and enable
-offline access to previously fetched data.
+offline access to previously fetched data: expired entries are kept for a
+while and served when the API is unavailable.
 
 TTL is adaptive based on content age when a release date is available:
 - Content > 10 years old: 30 days (very stable, e.g. Discovery 2001)
@@ -10,18 +11,26 @@ TTL is adaptive based on content age when a release date is available:
 - Content < 1 year old: 1 hour
 - Content < 1 month old: 15 minutes (very recent, data still in flux)
 
-Services without release date info fall back to default TTLs.
+Only responses describing a single item are adaptive. Searches and lists use the
+default TTL of their service: a new release must be able to show up in them.
 """
 
+import contextlib
 import hashlib
 import json
+import logging
 import sqlite3
 import time
+from collections.abc import Awaitable, Callable, Iterator
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .config import settings
+from .errors import GrooveError
+
+logger = logging.getLogger(__name__)
 
 # Default TTLs in seconds, per service (used when no release date is available)
 DEFAULT_TTLS: dict[str, int] = {
@@ -35,7 +44,11 @@ DEFAULT_TTLS: dict[str, int] = {
     "genius": 86400,  # 24 hours
     "lrclib": 2592000,  # 30 days (lyrics rarely change)
     "theaudiodb": 86400,  # 24 hours
+    "wikipedia": 604800,  # 7 days
 }
+
+# How long expired entries stay available as a fallback.
+STALE_RETENTION = 90 * 86400
 
 # Adaptive TTL tiers based on content age (in seconds)
 ADAPTIVE_TTL_TIERS: list[tuple[int, int]] = [
@@ -79,6 +92,7 @@ def _parse_age(date_str: str) -> int | None:
     # Try various date formats
     formats = [
         "%Y-%m-%d",  # 2001-03-12
+        "%Y-%m",  # 2001-03
         "%Y-%m-%dT%H:%M:%SZ",  # 2001-03-12T00:00:00Z
         "%Y-%m-%dT%H:%M:%S",  # 2001-03-12T00:00:00
         "%Y",  # 2001
@@ -116,6 +130,7 @@ def extract_release_date(data: Any) -> str | None:
         "intYearReleased",
         "year",
         "first_release_date",
+        "first-release-date",
         "release_date_original",
     ]
 
@@ -124,9 +139,12 @@ def extract_release_date(data: Any) -> str | None:
         if value and isinstance(value, str):
             return value
 
-    # Check nested objects (e.g. album.release_date in track responses)
-    for nested_key in ("album", "release", "recording"):
+    # Check nested objects (e.g. album.release_date in track responses). A list
+    # holding a single item describes that item; longer ones are collections.
+    for nested_key in ("album", "release", "recording", "song", "track"):
         nested = data.get(nested_key)
+        if isinstance(nested, list) and len(nested) == 1:
+            nested = nested[0]
         if isinstance(nested, dict):
             result = extract_release_date(nested)
             if result:
@@ -139,33 +157,40 @@ class Cache:
     """SQLite-backed cache for API responses."""
 
     def __init__(self, db_path: str | None = None) -> None:
-        if db_path is None:
-            db_path = settings.cache_db_path
-        self.db_path = Path(db_path)
+        self.db_path = Path(db_path or settings.cache_db_path).expanduser()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        # Autocommit; WAL lets several MCP clients share the same file.
+        self._conn = sqlite3.connect(
+            self.db_path, timeout=5.0, isolation_level=None, check_same_thread=False
+        )
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=NORMAL")
         self._init_db()
 
     def _init_db(self) -> None:
-        """Create the cache table if it doesn't exist."""
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS cache (
-                    key TEXT PRIMARY KEY,
-                    service TEXT NOT NULL,
-                    value TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    expires_at REAL NOT NULL
-                )
-            """)
-            conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_cache_expires
-                ON cache(expires_at)
-            """)
-            conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_cache_service
-                ON cache(service)
-            """)
-            conn.commit()
+        """Create the cache table if needed and drop entries too old to serve."""
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS cache (
+                key TEXT PRIMARY KEY,
+                service TEXT NOT NULL,
+                value TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                expires_at REAL NOT NULL
+            )
+        """)
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_cache_expires ON cache(expires_at)"
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_cache_service ON cache(service)"
+        )
+        self._delete("expires_at < ?", time.time() - STALE_RETENTION)
+
+    def _delete(self, where: str = "1", *args: Any) -> int:
+        return self._conn.execute(f"DELETE FROM cache WHERE {where}", args).rowcount
+
+    def close(self) -> None:
+        self._conn.close()
 
     def _make_key(self, service: str, endpoint: str, params: dict | None) -> str:
         """Generate a cache key from service, endpoint, and params."""
@@ -173,28 +198,24 @@ class Cache:
         raw = f"{service}:{endpoint}:{params_str}"
         return hashlib.sha256(raw.encode()).hexdigest()
 
+    def lookup(
+        self, service: str, endpoint: str, params: dict | None = None
+    ) -> tuple[Any, float, float] | None:
+        """Return (value, created_at, expires_at), even if the entry has expired."""
+        row = self._conn.execute(
+            "SELECT value, created_at, expires_at FROM cache WHERE key = ?",
+            (self._make_key(service, endpoint, params),),
+        ).fetchone()
+        return None if row is None else (json.loads(row[0]), row[1], row[2])
+
     def get(
         self, service: str, endpoint: str, params: dict | None = None
     ) -> Any | None:
         """Get a cached value. Returns None if not found or expired."""
-        key = self._make_key(service, endpoint, params)
-        now = time.time()
-
-        with sqlite3.connect(self.db_path) as conn:
-            row = conn.execute(
-                "SELECT value, expires_at FROM cache WHERE key = ?", (key,)
-            ).fetchone()
-
-        if row is None:
+        entry = self.lookup(service, endpoint, params)
+        if entry is None or time.time() > entry[2]:
             return None
-
-        value_json, expires_at = row
-        if now > expires_at:
-            # Expired — delete and return None
-            self.delete(service, endpoint, params)
-            return None
-
-        return json.loads(value_json)
+        return entry[0]
 
     def set(
         self,
@@ -209,77 +230,56 @@ class Cache:
         If the value contains a release date, the TTL is adjusted based
         on content age (older content = longer TTL).
         """
-        key = self._make_key(service, endpoint, params)
-
         if ttl is None:
             default_ttl = DEFAULT_TTLS.get(service, 86400)
-            release_date = extract_release_date(value)
-            ttl = compute_adaptive_ttl(release_date, default_ttl)
+            ttl = compute_adaptive_ttl(extract_release_date(value), default_ttl)
 
         now = time.time()
-        expires_at = now + ttl
-
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO cache (key, service, value, created_at, expires_at)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (key, service, json.dumps(value, default=str), now, expires_at),
-            )
-            conn.commit()
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO cache (key, service, value, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                self._make_key(service, endpoint, params),
+                service,
+                json.dumps(value, default=str, ensure_ascii=False),
+                now,
+                now + ttl,
+            ),
+        )
 
     def delete(self, service: str, endpoint: str, params: dict | None = None) -> bool:
         """Delete a specific cache entry. Returns True if deleted."""
-        key = self._make_key(service, endpoint, params)
-        with sqlite3.connect(self.db_path) as conn:
-            cursor = conn.execute("DELETE FROM cache WHERE key = ?", (key,))
-            conn.commit()
-            return cursor.rowcount > 0
+        return self._delete("key = ?", self._make_key(service, endpoint, params)) > 0
 
     def clear(self, service: str | None = None) -> int:
         """Clear cache entries. If service is None, clears all. Returns count deleted."""
-        with sqlite3.connect(self.db_path) as conn:
-            if service:
-                cursor = conn.execute("DELETE FROM cache WHERE service = ?", (service,))
-            else:
-                cursor = conn.execute("DELETE FROM cache")
-            conn.commit()
-            return cursor.rowcount
+        count = self._delete("service = ?", service) if service else self._delete()
+        # Best effort: another process may be using the file.
+        with contextlib.suppress(sqlite3.OperationalError):
+            self._conn.execute("VACUUM")
+        return count
 
     def clear_expired(self) -> int:
         """Remove all expired entries. Returns count deleted."""
-        now = time.time()
-        with sqlite3.connect(self.db_path) as conn:
-            cursor = conn.execute("DELETE FROM cache WHERE expires_at < ?", (now,))
-            conn.commit()
-            return cursor.rowcount
+        return self._delete("expires_at < ?", time.time())
 
     def stats(self) -> dict[str, Any]:
         """Get cache statistics."""
-        now = time.time()
-        with sqlite3.connect(self.db_path) as conn:
-            total = conn.execute("SELECT COUNT(*) FROM cache").fetchone()[0]
-            expired = conn.execute(
-                "SELECT COUNT(*) FROM cache WHERE expires_at < ?", (now,)
-            ).fetchone()[0]
-            valid = total - expired
-
-            by_service = {}
-            for row in conn.execute(
-                "SELECT service, COUNT(*) FROM cache GROUP BY service"
-            ).fetchall():
-                by_service[row[0]] = row[1]
-
-            # Calculate total size
-            size_bytes = self.db_path.stat().st_size if self.db_path.exists() else 0
-
+        by_service = dict(
+            self._conn.execute("SELECT service, COUNT(*) FROM cache GROUP BY service")
+        )
+        expired = self._conn.execute(
+            "SELECT COUNT(*) FROM cache WHERE expires_at < ?", (time.time(),)
+        ).fetchone()[0]
+        total = sum(by_service.values())
         return {
             "total_entries": total,
-            "valid_entries": valid,
+            "valid_entries": total - expired,
             "expired_entries": expired,
             "by_service": by_service,
-            "db_size_bytes": size_bytes,
+            "db_size_bytes": self.db_path.stat().st_size,
             "db_path": str(self.db_path),
         }
 
@@ -296,14 +296,32 @@ def get_cache() -> Cache:
     return _cache
 
 
+# Notes about expired data served during the current tool call.
+_stale_notes: ContextVar[list[str] | None] = ContextVar("stale_notes", default=None)
+
+
+@contextlib.contextmanager
+def collect_stale_notes() -> Iterator[list[str]]:
+    """Collect a note for each expired entry served inside the block."""
+    notes: list[str] = []
+    token = _stale_notes.set(notes)
+    try:
+        yield notes
+    finally:
+        _stale_notes.reset(token)
+
+
 async def cached_get(
     service: str,
     endpoint: str,
     params: dict | None,
-    fetch_fn,
+    fetch_fn: Callable[[], Awaitable[Any]],
     ttl: int | None = None,
 ) -> Any:
     """Get from cache or fetch and cache the result.
+
+    When the API is unavailable, an expired entry is served instead of failing.
+    A broken cache never prevents a request from being answered.
 
     Args:
         service: Service name (e.g. "deezer", "musicbrainz").
@@ -312,17 +330,30 @@ async def cached_get(
         fetch_fn: Async function to call on cache miss. Should return the data.
         ttl: Optional TTL override in seconds.
     """
-    cache = get_cache()
+    entry = None
+    try:
+        entry = get_cache().lookup(service, endpoint, params)
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        logger.warning("Cache read failed: %s", exc)
 
-    # Try cache first
-    cached = cache.get(service, endpoint, params)
-    if cached is not None:
-        return cached
+    if entry is not None and time.time() <= entry[2]:
+        return entry[0]
 
-    # Cache miss — fetch from API
-    result = await fetch_fn()
+    try:
+        result = await fetch_fn()
+    except GrooveError as exc:
+        if entry is None or not exc.retryable:
+            raise
+        saved = datetime.fromtimestamp(entry[1], timezone.utc).strftime("%Y-%m-%d")
+        note = f"{exc}; using cached data from {saved}, which may be outdated."
+        logger.warning(note)
+        notes = _stale_notes.get()
+        if notes is not None and note not in notes:
+            notes.append(note)
+        return entry[0]
 
-    # Store in cache
-    cache.set(service, endpoint, result, params, ttl)
-
+    try:
+        get_cache().set(service, endpoint, result, params, ttl)
+    except (sqlite3.Error, OSError) as exc:
+        logger.warning("Cache write failed: %s", exc)
     return result

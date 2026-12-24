@@ -1,0 +1,55 @@
+{
+ "payload": {
+  "count": 2,
+  "from_ts": 1009843200,
+  "last_updated": 1790515522,
+  "offset": 0,
+  "range": "all_time",
+  "recordings": [
+   {
+    "artist_mbids": [
+     "3fa17b15-b8d1-46c4-a0e3-6e0f2a064a1d"
+    ],
+    "artist_name": "TM Juke",
+    "artists": [
+     {
+      "artist_credit_name": "TM Juke",
+      "artist_mbid": "3fa17b15-b8d1-46c4-a0e3-6e0f2a064a1d",
+      "join_phrase": ""
+     }
+    ],
+    "caa_id": 3246868285,
+    "caa_release_mbid": "d3654b5e-160f-4a96-bacf-aea5242a2df0",
+    "listen_count": 243,
+    "recording_mbid": "586a6fc2-804e-4e60-a115-217d8ae9e90d",
+    "release_mbid": "d3654b5e-160f-4a96-bacf-aea5242a2df0",
+    "release_name": "Maps From the Wilderness",
+    "track_name": "Just for a Day (Sunday)"
+   },
+   {
+    "artist_mbids": [
+     "3a07764c-7cc5-42e9-8205-3de7532f4771"
+    ],
+    "artist_name": "Pretty Lights",
+    "artists": [
+     {
+      "artist_credit_name": "Pretty Lights",
+      "artist_mbid": "3a07764c-7cc5-42e9-8205-3de7532f4771",
+      "join_phrase": ""
+     }
+    ],
+    "caa_id": 42671306831,
+    "caa_release_mbid": "d7548fbc-8cac-41e9-a59c-d286696ace9e",
+    "listen_count": 227,
+    "recording_mbid": "3b3aaac8-64e5-4574-8290-3002d199fb9c",
+    "release_mbid": "d7548fbc-8cac-41e9-a59c-d286696ace9e",
+    "release_name": "Taking Up Your Precious Time",
+    "track_name": "Finally Moving"
+   }
+  ],
+  "source": "spark",
+  "to_ts": 1790468020,
+  "total_recording_count": 33900,
+  "user_id": "someone"
+ }
+}

@@ -1,0 +1,249 @@
+{
+ "life-span": {
+  "end": "2021-02-22",
+  "ended": true,
+  "begin": "1993"
+ },
+ "country": "FR",
+ "isnis": [
+  "0000000123531208"
+ ],
+ "begin-area": {
+  "name": "Paris",
+  "type-id": null,
+  "id": "dc10c22b-e510-4006-8b7f-fecb4f36436e",
+  "type": null,
+  "sort-name": "Paris",
+  "iso-3166-2-codes": [
+   "FR-75"
+  ],
+  "disambiguation": ""
+ },
+ "aliases": [
+  {
+   "name": "Da Funk",
+   "begin": null,
+   "type": "Search hint",
+   "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+   "sort-name": "Da Funk",
+   "ended": false,
+   "primary": null,
+   "locale": null,
+   "end": null
+  },
+  {
+   "name": "Daft Punk",
+   "begin": null,
+   "type": "Artist name",
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+   "sort-name": "Daft Punk",
+   "ended": false,
+   "locale": "en",
+   "primary": true,
+   "end": null
+  },
+  {
+   "type": "Search hint",
+   "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+   "begin": null,
+   "name": "DaftPunk",
+   "primary": null,
+   "locale": null,
+   "ended": false,
+   "end": null,
+   "sort-name": "DaftPunk"
+  },
+  {
+   "sort-name": "Duft Punk",
+   "end": null,
+   "locale": null,
+   "primary": null,
+   "ended": false,
+   "begin": null,
+   "name": "Duft Punk",
+   "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+   "type": "Search hint"
+  },
+  {
+   "primary": null,
+   "locale": null,
+   "ended": false,
+   "end": null,
+   "sort-name": "Daft Punk",
+   "type": "Artist name",
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+   "name": "daft punk",
+   "begin": null
+  },
+  {
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+   "type": "Artist name",
+   "name": "ダフト・パンク",
+   "begin": null,
+   "end": null,
+   "locale": "ja",
+   "primary": true,
+   "ended": false,
+   "sort-name": "ダフト パンク"
+  }
+ ],
+ "gender": null,
+ "ipis": [
+  "00711797335"
+ ],
+ "name": "Daft Punk",
+ "relations": [
+  {
+   "source-credit": "",
+   "target-credit": "",
+   "direction": "forward",
+   "url": {
+    "resource": "https://www.discogs.com/artist/1289",
+    "id": "7ec0dfeb-5c20-4639-9f27-ec0cf2399403"
+   },
+   "type-id": "04a5b104-a4c2-4bac-99a1-7b837c37d9e4",
+   "attributes": [],
+   "type": "discogs",
+   "target-type": "url",
+   "begin": null,
+   "end": null,
+   "ended": false,
+   "attribute-ids": {},
+   "attribute-values": {}
+  },
+  {
+   "url": {
+    "resource": "https://www.discogs.com/artist/7618671",
+    "id": "d20f1be8-2d3f-4cf7-984c-d9b9058f1cd7"
+   },
+   "type-id": "04a5b104-a4c2-4bac-99a1-7b837c37d9e4",
+   "attributes": [],
+   "type": "discogs",
+   "target-type": "url",
+   "begin": null,
+   "end": null,
+   "ended": false,
+   "attribute-ids": {},
+   "attribute-values": {},
+   "target-credit": "",
+   "source-credit": "Indo Silver Club",
+   "direction": "forward"
+  },
+  {
+   "attribute-ids": {},
+   "attribute-values": {},
+   "end": null,
+   "ended": false,
+   "target-type": "url",
+   "begin": null,
+   "url": {
+    "id": "2983c881-0cbe-4b53-9242-c4e5dee7a208",
+    "resource": "https://daftpunk.com/"
+   },
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "type": "official homepage",
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": "",
+   "direction": "forward"
+  },
+  {
+   "ended": true,
+   "end": null,
+   "attribute-values": {},
+   "attribute-ids": {},
+   "attributes": [],
+   "type": "official homepage",
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "url": {
+    "resource": "http://mouskni.com/artists/daft-punk/",
+    "id": "39b134e8-1e76-45c4-9ffb-d86a49e85048"
+   },
+   "begin": null,
+   "target-type": "url",
+   "direction": "forward",
+   "target-credit": "",
+   "source-credit": ""
+  },
+  {
+   "source-credit": "",
+   "target-credit": "",
+   "direction": "forward",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "ended": false,
+   "end": null,
+   "begin": null,
+   "target-type": "url",
+   "type": "wikidata",
+   "attributes": [],
+   "url": {
+    "resource": "https://www.wikidata.org/wiki/Q185828",
+    "id": "ea4d1683-896f-4bb7-8332-9d71b9564695"
+   },
+   "type-id": "689870a4-a1e4-4912-b17f-7b2664215698"
+  }
+ ],
+ "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+ "type": "Group",
+ "sort-name": "Daft Punk",
+ "tags": [
+  {
+   "count": 2,
+   "name": "club"
+  },
+  {
+   "count": 6,
+   "name": "dance"
+  },
+  {
+   "name": "dance and electronica",
+   "count": 1
+  },
+  {
+   "name": "dance music",
+   "count": 2
+  }
+ ],
+ "genres": [
+  {
+   "name": "club",
+   "disambiguation": "",
+   "id": "bab69b07-8bb9-4415-b666-c37609cef80b",
+   "count": 2
+  },
+  {
+   "disambiguation": "",
+   "id": "e5bba957-8c91-496a-a675-c6d0c6b51c33",
+   "count": 6,
+   "name": "dance"
+  },
+  {
+   "disambiguation": "",
+   "count": 4,
+   "id": "a04d680b-b5c5-4f6a-87a3-f9f1ff98e3ea",
+   "name": "disco"
+  },
+  {
+   "id": "3976e9ba-16d0-461d-b732-99408a0374ba",
+   "count": 1,
+   "disambiguation": "",
+   "name": "edm"
+  }
+ ],
+ "disambiguation": "French electronic duo",
+ "gender-id": null,
+ "area": {
+  "iso-3166-1-codes": [
+   "FR"
+  ],
+  "disambiguation": "",
+  "sort-name": "France",
+  "type-id": null,
+  "id": "08310658-51eb-3801-80de-5a0739207115",
+  "type": null,
+  "name": "France"
+ },
+ "end-area": null,
+ "id": "056e4f3e-d505-4dad-8ec1-d04f521cbb56"
+}

@@ -1,0 +1,225 @@
+{
+ "created": "2026-12-24T13:37:32.072Z",
+ "count": 161,
+ "offset": 0,
+ "recordings": [
+  {
+   "id": "ed7c84ac-1b0f-427d-89ff-69ab998ebd03",
+   "score": 100,
+   "artist-credit-id": "2ad79928-9236-33a3-830c-cc909d38f0c7",
+   "title": "One More Time",
+   "length": 187000,
+   "video": null,
+   "artist-credit": [
+    {
+     "name": "Daft Punk",
+     "artist": {
+      "id": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+      "name": "Daft Punk",
+      "sort-name": "Daft Punk",
+      "disambiguation": "French electronic duo",
+      "aliases": [
+       {
+        "sort-name": "DaftPunk",
+        "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+        "name": "DaftPunk",
+        "locale": null,
+        "type": "Search hint",
+        "primary": null,
+        "begin-date": null,
+        "end-date": null
+       },
+       {
+        "sort-name": "Daft Punk",
+        "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+        "name": "daft punk",
+        "locale": null,
+        "type": "Artist name",
+        "primary": null,
+        "begin-date": null,
+        "end-date": null
+       }
+      ]
+     }
+    }
+   ],
+   "first-release-date": "2007-02-27",
+   "releases": [
+    {
+     "id": "359994dd-e7f1-4195-8727-29943af52aa9",
+     "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+     "artist-credit-id": "949a7fd5-fe73-3e8f-922e-01ff4ca958f7",
+     "count": 1,
+     "title": "Euromix 2007",
+     "status": "Official",
+     "artist-credit": [
+      {
+       "name": "Various Artists",
+       "artist": {
+        "id": "89ad4ac3-39f7-470e-963a-56509c546377",
+        "name": "Various Artists",
+        "sort-name": "Various Artists",
+        "disambiguation": "add compilations to this artist"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "0bda39d6-4b7c-3c65-a192-6d945b432993",
+      "type-id": "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1",
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "title": "Euromix 2007",
+      "primary-type": "Album",
+      "secondary-types": [
+       "Compilation"
+      ],
+      "secondary-type-ids": [
+       "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1"
+      ]
+     },
+     "date": "2007-02-27",
+     "country": "CA",
+     "release-events": [
+      {
+       "date": "2007-02-27",
+       "area": {
+        "id": "71bbafaa-e825-3e15-8ca9-017dcad1748b",
+        "name": "Canada",
+        "sort-name": "Canada",
+        "iso-3166-1-codes": [
+         "CA"
+        ]
+       }
+      }
+     ],
+     "track-count": 21,
+     "media": [
+      {
+       "id": "40afe425-3a53-351f-9eae-838da869e099",
+       "position": 1,
+       "format": "CD",
+       "track": [
+        {
+         "id": "a8de5323-4a52-3d95-90e6-27419fbd6ac2",
+         "number": "20",
+         "title": "One More Time",
+         "length": 187000
+        }
+       ],
+       "track-count": 21,
+       "track-offset": 19
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "f92261e2-b1b0-4f87-8570-12aaeaf355e8",
+   "score": 100,
+   "artist-credit-id": "2ad79928-9236-33a3-830c-cc909d38f0c7",
+   "title": "One More Time",
+   "length": 234160,
+   "video": null,
+   "artist-credit": [
+    {
+     "name": "Daft Punk",
+     "artist": {
+      "id": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+      "name": "Daft Punk",
+      "sort-name": "Daft Punk",
+      "disambiguation": "French electronic duo",
+      "aliases": [
+       {
+        "sort-name": "DaftPunk",
+        "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+        "name": "DaftPunk",
+        "locale": null,
+        "type": "Search hint",
+        "primary": null,
+        "begin-date": null,
+        "end-date": null
+       },
+       {
+        "sort-name": "Daft Punk",
+        "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+        "name": "daft punk",
+        "locale": null,
+        "type": "Artist name",
+        "primary": null,
+        "begin-date": null,
+        "end-date": null
+       }
+      ]
+     }
+    }
+   ],
+   "first-release-date": "2001",
+   "releases": [
+    {
+     "id": "9b4677bb-cfc1-4dea-a9ed-7f483bf33938",
+     "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+     "artist-credit-id": "949a7fd5-fe73-3e8f-922e-01ff4ca958f7",
+     "count": 2,
+     "title": "Uncovered",
+     "status": "Official",
+     "artist-credit": [
+      {
+       "name": "Various Artists",
+       "artist": {
+        "id": "89ad4ac3-39f7-470e-963a-56509c546377",
+        "name": "Various Artists",
+        "sort-name": "Various Artists",
+        "disambiguation": "add compilations to this artist"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "cf18d829-d784-3a69-8556-12789f3a974d",
+      "type-id": "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1",
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "title": "Uncovered",
+      "primary-type": "Album",
+      "secondary-types": [
+       "Compilation"
+      ],
+      "secondary-type-ids": [
+       "dd2a21e1-0c00-3729-a7a0-de60b84eb5d1"
+      ]
+     },
+     "date": "2001",
+     "country": "GB",
+     "release-events": [
+      {
+       "date": "2001",
+       "area": {
+        "id": "8a754a16-0027-3a29-b6d7-2b40ea0481ed",
+        "name": "United Kingdom",
+        "sort-name": "United Kingdom",
+        "iso-3166-1-codes": [
+         "GB"
+        ]
+       }
+      }
+     ],
+     "track-count": 42,
+     "media": [
+      {
+       "id": "5b068488-1578-3dd6-9a74-39b18ddfaa3e",
+       "position": 1,
+       "format": "CD",
+       "track": [
+        {
+         "id": "4f2b8f82-1622-364c-b7d3-4345c913640b",
+         "number": "5",
+         "title": "One More Time",
+         "length": 234160
+        }
+       ],
+       "track-count": 21,
+       "track-offset": 4
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "entities": {
+  "Q185828": {
+   "type": "item",
+   "id": "Q185828",
+   "labels": {
+    "fr": {
+     "language": "fr",
+     "value": "Daft Punk"
+    },
+    "en": {
+     "language": "en",
+     "value": "Daft Punk"
+    }
+   },
+   "descriptions": {
+    "fr": {
+     "language": "fr",
+     "value": "groupe de musique électronique français"
+    },
+    "en": {
+     "language": "en",
+     "value": "French electronic duo"
+    }
+   },
+   "sitelinks": {
+    "enwiki": {
+     "site": "enwiki",
+     "title": "Daft Punk",
+     "badges": [
+      "Q17437798"
+     ]
+    },
+    "frwiki": {
+     "site": "frwiki",
+     "title": "Daft Punk",
+     "badges": []
+    }
+   }
+  }
+ },
+ "success": 1
+}

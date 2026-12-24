@@ -1,62 +1,51 @@
-"""Tests for Cover Art Archive tools."""
-
-from unittest.mock import AsyncMock, patch
+"""Tests for Cover Art Archive tools, on recorded responses."""
 
 import pytest
 
 from groove_mcp.coverart import (
-    CoverArtRelease,
+    front_cover_url,
     get_cover_art,
-    get_cover_art_front,
+    get_cover_art_by_release_group,
 )
+from groove_mcp.errors import NotFoundError
+
+from .conftest import load
+
+MBID = "76df3287-6cda-33eb-8e9a-044b5e15ffdd"
+BASE = "https://coverartarchive.org"
 
 
-@pytest.fixture
-def mock_httpx():
-    with patch("groove_mcp.coverart.httpx.AsyncClient") as mock:
-        client = AsyncMock()
-        mock.return_value.__aenter__.return_value = client
-        yield client
+async def test_get_cover_art_follows_the_redirect(api):
+    target = "https://archive.org/download/index.json"
+    api.add(f"{BASE}/release/{MBID}", status=307, headers={"Location": target})
+    api.add(target, load("coverart_release"))
+
+    result = await get_cover_art(MBID)
+
+    front = result.images[0]
+    assert front.front is True
+    assert front.types == ["Front"]
+    assert front.image.startswith("https://")
+    assert set(front.thumbnails) == {"250", "500", "1200"}
+    assert all(url.startswith("https://") for url in front.thumbnails.values())
 
 
-async def test_get_cover_art(mock_httpx):
-    mock_httpx.get.return_value = AsyncMock(
-        json=lambda: {
-            "release": "https://musicbrainz.org/release/abc-123",
-            "images": [
-                {
-                    "image": "https://coverartarchive.org/release/abc-123/1-1234.jpg",
-                    "thumbnail": "https://coverartarchive.org/release/abc-123/1-250.jpg",
-                    "types": ["Front"],
-                    "front": True,
-                    "back": False,
-                },
-                {
-                    "image": "https://coverartarchive.org/release/abc-123/2-1234.jpg",
-                    "thumbnail": "https://coverartarchive.org/release/abc-123/2-250.jpg",
-                    "types": ["Back"],
-                    "front": False,
-                    "back": True,
-                },
-            ],
-        },
-        raise_for_status=lambda: None,
-    )
+async def test_get_cover_art_by_release_group(api):
+    api.add(f"{BASE}/release-group/{MBID}", load("coverart_release"))
 
-    result = await get_cover_art("abc-123")
-    assert isinstance(result, CoverArtRelease)
-    assert len(result.images) == 2
-    assert result.images[0].front is True
-    assert result.images[1].back is True
+    assert (await get_cover_art_by_release_group(MBID)).images
 
 
-async def test_get_cover_art_front():
-    url = await get_cover_art_front("abc-123", 500)
-    assert url == "https://coverartarchive.org/release/abc-123/front-500"
+async def test_missing_cover_art(api):
+    api.add(f"{BASE}/release/{MBID}", content=b"<html>", status=404)
 
-    url = await get_cover_art_front("abc-123", 250)
-    assert url == "https://coverartarchive.org/release/abc-123/front-250"
+    with pytest.raises(NotFoundError, match="No cover art"):
+        await get_cover_art(MBID)
 
-    # Sizes other than 250/500 default to 500
-    url = await get_cover_art_front("abc-123", 1000)
-    assert url == "https://coverartarchive.org/release/abc-123/front-500"
+
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [(100, 250), (250, 250), (500, 500), (1000, 500), (1200, 1200)],
+)
+def test_front_cover_url(size, expected):
+    assert front_cover_url(MBID, size) == f"{BASE}/release/{MBID}/front-{expected}"

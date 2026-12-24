@@ -1,0 +1,80 @@
+[
+ {
+  "artist_mbids": [
+   "056e4f3e-d505-4dad-8ec1-d04f521cbb56"
+  ],
+  "artist_name": "Daft Punk",
+  "artists": [
+   {
+    "artist_credit_name": "Daft Punk",
+    "artist_mbid": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+    "join_phrase": ""
+   }
+  ],
+  "caa_id": 43702618964,
+  "caa_release_mbid": "6cd30d99-4923-4d5e-8e51-9d87506976f1",
+  "length": 224293,
+  "recording_mbid": "f1a6a40f-78f5-4918-968d-f64363bae94c",
+  "recording_name": "Harder, Better, Faster, Stronger",
+  "release_color": {
+   "blue": 58,
+   "green": 55,
+   "red": 58
+  },
+  "release_mbid": "bd3bb36e-16c8-438f-850e-dfbf4d1478f0",
+  "release_name": "Discovery",
+  "tags": [
+   {
+    "count": 1,
+    "genre_mbid": "3b8f3f65-6caa-47c8-b076-fa59dfb69c43",
+    "tag": "breakbeat"
+   },
+   {
+    "count": 3,
+    "genre_mbid": "5acda04e-995d-4f79-9a66-5fe6a977ce15",
+    "tag": "french house"
+   }
+  ],
+  "total_listen_count": 2536925,
+  "total_user_count": 220546
+ },
+ {
+  "artist_mbids": [
+   "056e4f3e-d505-4dad-8ec1-d04f521cbb56"
+  ],
+  "artist_name": "Daft Punk",
+  "artists": [
+   {
+    "artist_credit_name": "Daft Punk",
+    "artist_mbid": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+    "join_phrase": ""
+   }
+  ],
+  "caa_id": 43702618964,
+  "caa_release_mbid": "6cd30d99-4923-4d5e-8e51-9d87506976f1",
+  "length": 298333,
+  "recording_mbid": "15f16efc-8762-4151-95ab-c12d06268640",
+  "recording_name": "Digital Love",
+  "release_color": {
+   "blue": 58,
+   "green": 55,
+   "red": 58
+  },
+  "release_mbid": "bd3bb36e-16c8-438f-850e-dfbf4d1478f0",
+  "release_name": "Discovery",
+  "tags": [
+   {
+    "count": 1,
+    "genre_mbid": "988e91a3-3341-416d-b7f8-7dbef6848dac",
+    "tag": "synth-pop"
+   },
+   {
+    "count": 1,
+    "genre_mbid": "a04d680b-b5c5-4f6a-87a3-f9f1ff98e3ea",
+    "tag": "disco"
+   }
+  ],
+  "total_listen_count": 1552783,
+  "total_user_count": 163934
+ }
+]

@@ -1,76 +1,62 @@
-"""Tests for Last.fm metadata tools."""
+"""Tests for Last.fm metadata tools.
 
-from unittest.mock import AsyncMock, patch
+These payloads follow the documentation: API keys are now a paid feature.
+"""
 
 import pytest
 
-from groove_mcp.lastfm import (
-    LastfmArtist,
-    LastfmTrack,
-    get_artist_info,
-    get_track_info,
-)
+from groove_mcp.config import settings
+from groove_mcp.errors import ConfigurationError, GrooveError
+from groove_mcp.lastfm import get_album_info, get_artist_info, get_track_info
+
+API = "https://ws.audioscrobbler.com/2.0"
 
 
 @pytest.fixture
-def mock_settings():
-    with patch("groove_mcp.lastfm.settings") as mock:
-        mock.lastfm_api_key = "test_api_key"
-        yield mock
+def key(monkeypatch):
+    monkeypatch.setattr(settings, "lastfm_api_key", "test_api_key")
 
 
-@pytest.fixture
-def mock_httpx():
-    with patch("groove_mcp.lastfm.httpx.AsyncClient") as mock:
-        client = AsyncMock()
-        mock.return_value.__aenter__.return_value = client
-        yield client
+async def test_get_track_info(api, key):
+    track = {
+        "name": "Harder, Better, Faster, Stronger",
+        "listeners": "50000",
+        "artist": {"name": "Daft Punk"},
+        "toptags": {"tag": [{"name": "electronic"}]},
+    }
+    api.add(API, {"track": track})
+
+    result = await get_track_info("Daft Punk", "Harder, Better, Faster, Stronger")
+
+    assert result.name == "Harder, Better, Faster, Stronger"
+    assert result.listeners == 50000
+    assert api.params()["api_key"] == "test_api_key"
 
 
-async def test_get_track_info(mock_settings, mock_httpx):
-    mock_httpx.get.return_value = AsyncMock(
-        json=lambda: {
-            "track": {
-                "name": "Harder, Better, Faster, Stronger",
-                "mbid": "abc123",
-                "url": "https://last.fm/track",
-                "listeners": "50000",
-                "playcount": "200000",
-                "artist": {"name": "Daft Punk"},
-                "toptags": {"tag": [{"name": "electronic"}, {"name": "french"}]},
-            }
-        },
-        raise_for_status=lambda: None,
-    )
-
-    track = await get_track_info("Daft Punk", "Harder, Better, Faster, Stronger")
-    assert isinstance(track, LastfmTrack)
-    assert track.name == "Harder, Better, Faster, Stronger"
-
-
-async def test_get_artist_info(mock_settings, mock_httpx):
-    mock_httpx.get.return_value = AsyncMock(
-        json=lambda: {
-            "artist": {
-                "name": "Daft Punk",
-                "mbid": "abc123",
-                "url": "https://last.fm/artist",
-                "listeners": "2000000",
-                "playcount": "50000000",
-                "bio": {"summary": "French electronic duo..."},
-                "tags": {"tag": [{"name": "electronic"}]},
-            }
-        },
-        raise_for_status=lambda: None,
-    )
+async def test_artist_stats_are_nested(api, key):
+    stats = {"listeners": "2000000", "playcount": "50000000"}
+    api.add(API, {"artist": {"name": "Daft Punk", "stats": stats}})
 
     artist = await get_artist_info("Daft Punk")
-    assert isinstance(artist, LastfmArtist)
-    assert artist.name == "Daft Punk"
+
+    assert artist.listeners == 2000000
+    assert artist.playcount == 50000000
 
 
-async def test_missing_api_key_raises(mock_httpx):
-    with patch("groove_mcp.lastfm.settings") as mock:
-        mock.lastfm_api_key = ""
-        with pytest.raises(ValueError, match="LASTFM_API_KEY"):
-            await get_track_info("Artist", "Track")
+async def test_empty_objects_are_empty_strings(api, key):
+    api.add(API, {"album": {"name": "Discovery", "tags": "", "wiki": ""}})
+
+    assert (await get_album_info("Daft Punk", "Discovery")).tags is None
+
+
+async def test_api_errors(api, key):
+    api.add(API, {"error": 6, "message": "Artist not found"})
+
+    with pytest.raises(GrooveError, match="Artist not found"):
+        await get_artist_info("x")
+
+
+async def test_missing_api_key(api):
+    with pytest.raises(ConfigurationError, match="LASTFM_API_KEY"):
+        await get_track_info("Artist", "Track")
+    api.assert_not_called()

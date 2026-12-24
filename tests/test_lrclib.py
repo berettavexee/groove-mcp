@@ -1,75 +1,58 @@
-"""Tests for LRCLIB lyrics tools."""
+"""Tests for LRCLIB lyrics tools, on recorded responses (lyrics removed)."""
 
-from unittest.mock import AsyncMock, patch
+from groove_mcp.lrclib import get_lyrics, get_lyrics_by_id, search_lyrics
 
-import pytest
+from .conftest import load
 
-from groove_mcp.lrclib import (
-    LRCLIBTrack,
-    get_lyrics,
-    search_lyrics,
-)
+API = "https://lrclib.net/api"
 
 
-@pytest.fixture
-def mock_httpx():
-    with patch("groove_mcp.lrclib.httpx.AsyncClient") as mock:
-        client = AsyncMock()
-        mock.return_value.__aenter__.return_value = client
-        yield client
+async def test_search_with_free_text(api):
+    api.add(f"{API}/search", load("lrclib_search"))
 
+    tracks = await search_lyrics("Daft Punk One More Time", limit=2)
 
-async def test_search_lyrics(mock_httpx):
-    mock_httpx.get.return_value = AsyncMock(
-        json=lambda: [
-            {
-                "id": 1,
-                "name": "One More Time",
-                "artistName": "Daft Punk",
-                "albumName": "Discovery",
-                "duration": 320,
-                "instrumental": False,
-                "plainLyrics": "One more time...",
-                "syncedLyrics": "[00:00.00] One more time...",
-            },
-        ],
-        raise_for_status=lambda: None,
-    )
-
-    tracks = await search_lyrics("One More Time", "Daft Punk")
-    assert len(tracks) == 1
-    assert isinstance(tracks[0], LRCLIBTrack)
+    assert len(tracks) == 2
     assert tracks[0].name == "One More Time"
-    assert tracks[0].plain_lyrics == "One more time..."
+    assert tracks[0].plain_lyrics == "(lyrics)"
+    assert api.params() == {"q": "Daft Punk One More Time"}
 
 
-async def test_get_lyrics(mock_httpx):
-    mock_httpx.get.return_value = AsyncMock(
-        json=lambda: {
-            "id": 1,
-            "name": "One More Time",
-            "artistName": "Daft Punk",
-            "albumName": "Discovery",
-            "duration": 320,
-            "instrumental": False,
-            "plainLyrics": "One more time...\nWe're gonna celebrate...",
-            "syncedLyrics": "[00:00.00] One more time...\n[00:05.00] We're gonna celebrate...",
-        },
-        raise_for_status=lambda: None,
-    )
+async def test_search_filters_are_not_combined_with_free_text(api):
+    # The API ignores the filters when "q" is present.
+    api.add(f"{API}/search", load("lrclib_search"))
 
-    track = await get_lyrics("One More Time", "Daft Punk", "Discovery", 320)
-    assert track is not None
-    assert isinstance(track, LRCLIBTrack)
-    assert track.synced_lyrics is not None
-    assert "[00:00.00]" in track.synced_lyrics
+    await search_lyrics("One More Time", "Daft Punk", "Discovery")
+
+    assert api.params() == {
+        "track_name": "One More Time",
+        "artist_name": "Daft Punk",
+        "album_name": "Discovery",
+    }
 
 
-async def test_get_lyrics_not_found(mock_httpx):
-    mock_httpx.get.return_value = AsyncMock(
-        json=lambda: {},
-        raise_for_status=lambda: None,
-    )
+async def test_fractional_durations_are_accepted(api):
+    api.add(f"{API}/search", [{**load("lrclib_get"), "duration": 345.234286}])
 
-    track = await get_lyrics("Nonexistent Song", "Unknown Artist")
-    assert track is None
+    assert (await search_lyrics("x"))[0].duration == 345.234286
+
+
+async def test_get_lyrics(api):
+    api.add(f"{API}/get", load("lrclib_get"))
+
+    track = await get_lyrics("One More Time", "Daft Punk", "Discovery", 320.4)
+
+    assert track.synced_lyrics.startswith("[00:01.00]")
+    assert api.params()["duration"] == "320"
+
+
+async def test_get_lyrics_by_id(api):
+    api.add(f"{API}/get/250327", load("lrclib_get"))
+
+    assert (await get_lyrics_by_id(250327)).id == 250327
+
+
+async def test_lyrics_not_found(api):
+    api.add(f"{API}/get", {"name": "TrackNotFound", "statusCode": 404}, status=404)
+
+    assert await get_lyrics("Nonexistent Song", "Unknown Artist") is None
