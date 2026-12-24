@@ -3,6 +3,7 @@
 import pytest
 
 from groove_mcp.matching import (
+    main_title,
     name_similarity,
     normalize,
     resembles,
@@ -24,6 +25,19 @@ from groove_mcp.matching import (
 )
 def test_normalize(text, expected):
     assert normalize(text) == expected != ""
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Executioner's Tax (Swing of the Axe)", "Executioner's Tax"),
+        ("Frog (feat. Liv Grace) [Radio Edit]", "Frog"),
+        ("Deep Down feat. Never Dull", "Deep Down"),
+        ("(What's the Story)", "(What's the Story)"),
+    ],
+)
+def test_main_title(title, expected):
+    assert main_title(title) == expected
 
 
 def test_similarity():

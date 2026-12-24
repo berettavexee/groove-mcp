@@ -8,10 +8,11 @@ import pytest
 
 from groove_mcp import config, playlist
 from groove_mcp.config import settings
-from groove_mcp.errors import NotFoundError, UpstreamUnavailableError
+from groove_mcp.errors import GrooveError, NotFoundError, UpstreamUnavailableError
 
 DEEZER = "https://api.deezer.com"
 MB = "https://musicbrainz.org/ws/2/recording"
+ITUNES = "https://itunes.apple.com/search"
 NAMES = {1: "Alpha", 2: "Bravo", 3: "Charlie", 4: "Delta"}
 
 
@@ -44,9 +45,18 @@ def mb_answer(years):
     ]}  # fmt: skip
 
 
+def itunes_answer(*songs):
+    """iTunes tracks, from (artist, title, year)."""
+    return {"results": [
+        {"artistName": artist, "trackName": title, "releaseDate": f"{year}-01-01"}
+        for artist, title, year in songs
+    ]}  # fmt: skip
+
+
 @pytest.fixture
 def catalog(api):
     """Four artists with 20 tracks each; the first one is similar to the others."""
+    api.add(ITUNES, itunes_answer())
     artists = [{"id": i, "name": n, "nb_fan": 10} for i, n in NAMES.items()]
     api.add(f"{DEEZER}/search/artist", {"data": artists})
     api.add(f"{DEEZER}/artist/1/related", {"data": artists[1:]})
@@ -113,6 +123,8 @@ async def test_unwanted_tracks_are_skipped(api):
         track(1, 11, "Classic (Album Version)"),
         track(1, 12, "Santa Claus Is Coming to Town"),
         track(1, 13, "Snow", album={"id": 3, "title": "Alpha Christmas"}),
+        track(1, 14, "Third (DJ Zed Edit)"),
+        track(1, 15, "Fourth (Radio Edit)"),
     ]})  # fmt: skip
 
     result = await playlist.build(
@@ -123,6 +135,7 @@ async def test_unwanted_tracks_are_skipped(api):
         "Alpha - Hit (2026 Ver) (4:00)",
         "Alpha - Live Forever (4:00)",
         "Alpha - Classic (Album Version) (4:00)",
+        "Alpha - Fourth (Radio Edit) (4:00)",
     ]
     assert "Not enough tracks" in result["notes"][0]
     assert "file" not in result
@@ -229,6 +242,7 @@ async def test_partial_failures_are_tolerated(api):
 
 @pytest.fixture
 def songs(api):
+    api.add(ITUNES, itunes_answer())
     api.add(f"{DEEZER}/search/track", {"data": [
         track(1, 1, "First", isrc=isrc(1001)),
         track(2, 1, "Second", isrc=isrc(2001)),
@@ -299,6 +313,37 @@ async def test_artists_complete_the_tracks(catalog):
     ]
 
 
+async def test_spare_tracks_are_left_out(songs):
+    names = ["Alpha - First", "Bravo - Second", "Delta - Fourth"]
+
+    everything = await playlist.build(tracks=names, save=False)
+    limited = await playlist.build(tracks=names, duration_minutes=10, save=False)
+
+    assert everything["track_count"] == 3
+    assert "left_out" not in everything
+    assert limited["tracks"] == ["Alpha - First (4:00)", "Bravo - Second (4:00)"]
+    assert limited["left_out"] == ["Delta - Fourth (4:00)"]
+
+
+async def test_tracks_out_of_the_period_are_left_out_first(songs):
+    for i in (1001, 2001, 4002):
+        songs.add(f"{DEEZER}/track/{i}", details(i))
+    songs.add(MB, mb_answer({1001: 1980, 2001: 2020, 4002: 2020}))
+
+    result = await playlist.build(
+        tracks=["Alpha - First", "Bravo - Second", "Delta - Fourth"],
+        since=2006,
+        duration_minutes=10,
+    )
+
+    assert result["tracks"] == [
+        "Bravo - Second (4:00, 2020)",
+        "Delta - Fourth (4:00, 2020)",
+    ]
+    assert result["left_out"] == ["Alpha - First (4:00, 1980)"]
+    assert "outside_period" not in result
+
+
 async def test_invalid_requests(api):
     with pytest.raises(ValueError, match="at least one"):
         await playlist.build()
@@ -336,11 +381,12 @@ async def test_old_albums_are_skipped_without_dating_their_tracks(api):
     ]})  # fmt: skip
     api.add(f"{DEEZER}/track/1041", details(1041))
     api.add(MB, mb_answer({1041: 2020}))
+    api.add(ITUNES, itunes_answer())
 
     result = await playlist.build(artists=["Alpha"], similar=0, since=2006)
 
     assert result["tracks"] == ["Alpha - Song 41 (4:00, 2020)"]
-    assert len(api.requests) == 5
+    assert len(api.requests) == 6
 
 
 async def test_the_original_date_wins(songs):
@@ -382,6 +428,46 @@ async def test_musicbrainz_down(songs):
 
     assert result["tracks"] == ["Alpha - First (4:00, 2020)"]  # from the ISRC
     assert "MusicBrainz is unavailable" in result["notes"][0]
+
+
+async def test_itunes_dates_what_musicbrainz_does_not_know(songs):
+    songs.add(f"{DEEZER}/track/1001", details(1001, 2022))
+    songs.add(f"{DEEZER}/track/2001", details(2001, 2020))
+    songs.add(MB, mb_answer({2001: 2020}))
+    songs._routes[ITUNES].clear()
+    songs.add(ITUNES, itunes_answer(("Alpha", "First", 2009)))
+
+    result = await playlist.build(
+        tracks=["Alpha - First", "Bravo - Second"], since=2006
+    )
+
+    assert result["tracks"] == [
+        "Alpha - First (4:00, 2009)",
+        "Bravo - Second (4:00, 2020)",
+    ]
+    # A request for each track: not for those that MusicBrainz knows.
+    assert songs.urls().count(ITUNES) == 1
+
+
+@pytest.mark.parametrize("musicbrainz_is_down", [True, False])
+async def test_reissues_of_old_artists_are_not_trusted(catalog, musicbrainz_is_down):
+    """An old hit reissued recently must not pass for a recent one."""
+    catalog._routes[f"{DEEZER}/artist/1/albums"].clear()
+    catalog.add(
+        f"{DEEZER}/artist/1/albums", {"data": [{"id": 9, "release_date": "1985-01-01"}]}
+    )
+    if musicbrainz_is_down:
+        catalog.add(MB, status=503)
+    else:
+        catalog.add(MB, mb_answer({}))
+
+    result = await playlist.build(
+        artists=["Alpha", "Bravo"], similar=0, duration_minutes=40, since=2006
+    )
+
+    assert set(result["tracks_per_artist"]) == {"Bravo"}
+    itunes = [r.url.params["term"] for r in catalog.requests if ITUNES in str(r.url)]
+    assert itunes[0].startswith("Alpha")  # the most doubtful ones come first
 
 
 async def test_dating_has_a_time_limit(catalog, monkeypatch):
@@ -434,3 +520,81 @@ def test_music_folder(monkeypatch, tmp_path):
         'XDG_MUSIC_DIR="$HOME/Musique"\n'
     )
     assert config.music_dir() == tmp_path / "Musique"
+
+
+# --- Styles ---
+
+
+# Withdrawn tracks and personal files, as Deezer returns them.
+NO_ID = {k: v for k, v in track(2, 9, "Personal File").items() if k != "id"}
+NO_ALBUM = track(2, 8, "Withdrawn", album={"title": "Album"})
+
+
+def sample(*tracks):
+    return {"data": list(tracks)}
+
+
+@pytest.fixture
+def style(api):
+    """Playlists of several people, one of whom has two."""
+    api.add(f"{DEEZER}/search/playlist", {"data": [
+        {"id": 1, "nb_tracks": 50, "user": {"id": 1}},
+        {"id": 2, "nb_tracks": 50, "user": {"id": 2}},
+        {"id": 3, "nb_tracks": 50, "user": {"id": 2}},
+        {"id": 4, "nb_tracks": 5000, "user": {"id": 4}},
+        {"id": 5, "nb_tracks": 50, "user": {"id": 5}},
+    ]})  # fmt: skip
+    api.add(f"{DEEZER}/playlist/1/tracks", sample(
+        track(1, 1, "Rarity"), track(1, 2, "Hit"), track(2, 1, "Anthem"),
+        track(3, 1, "Personal Taste"),
+    ))  # fmt: skip
+    api.add(f"{DEEZER}/playlist/2/tracks", sample(
+        track(1, 2, "Hit"), track(2, 1, "Anthem"), track(4, 1, "Hit"),
+        track(4, 2, "Own Song"), NO_ID, NO_ALBUM,
+    ))  # fmt: skip
+    api.add(f"{DEEZER}/playlist/5/tracks", sample(
+        track(1, 2, "Hit"), track(4, 2, "Own Song"),
+    ))  # fmt: skip
+    return api
+
+
+async def test_a_style_comes_from_public_playlists(style):
+    result = await playlist.build(style=" thrash  metal ", save=False)
+
+    assert result["name"] == "Playlist thrash metal"
+    assert result["tracks"] == [
+        "Alpha - Hit (4:00)",  # the most shared one
+        "Bravo - Anthem (4:00)",
+        "Delta - Own Song (4:00)",  # and not its cover of "Hit"
+        "Alpha - Rarity (4:00)",
+    ]
+    read = [u for u in style.urls() if "/tracks" in u]
+    assert read == [f"{DEEZER}/playlist/{i}/tracks" for i in (1, 2, 5)]
+
+
+async def test_a_style_is_remembered(style):
+    await playlist.build(style="metal", save=False)
+    count = len(style.requests)
+    await playlist.build(style="metal", exclude=["Alpha"], save=False)
+
+    assert len(style.requests) == count
+
+
+async def test_a_style_completes_the_artists(catalog, style):
+    result = await playlist.build(
+        artists=["Alpha"], style="metal", duration_minutes=32, exclude=["Delta"]
+    )
+
+    # No similar artist, since the style gives the others.
+    assert result["tracks_per_artist"] == {"Alpha": 7, "Bravo": 1}
+
+
+async def test_an_unknown_style(api, songs):
+    api.add(f"{DEEZER}/search/playlist", {"data": []})
+
+    result = await playlist.build(style="zzz", tracks=["Alpha - First"], save=False)
+
+    assert result["track_count"] == 1
+    assert "broader" in result["not_found"][0]["error"]
+    with pytest.raises(GrooveError, match="broader"):
+        await playlist.build(style="zzz")

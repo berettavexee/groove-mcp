@@ -20,12 +20,12 @@ DEEZER = "https://api.deezer.com"
 
 
 async def tools(app=None):
-    app = app or build_server(settings, "")
+    app = app or build_server(settings, {})
     return {tool.name: tool for tool in await app.list_tools()}
 
 
 async def call(name, **arguments):
-    result = await build_server(settings, "").call_tool(name, arguments)
+    result = await build_server(settings, {}).call_tool(name, arguments)
     return [block.text for block in result.content]
 
 
@@ -56,6 +56,16 @@ async def test_a_wrong_selection_does_not_leave_the_server_empty(monkeypatch):
     monkeypatch.setattr(settings, "groove_services", "typo")
 
     assert "music_track_lookup" in await tools()
+
+
+async def test_instructions_only_mention_the_exposed_tools(monkeypatch):
+    everything = build_server(settings, server.INSTRUCTIONS).instructions
+    monkeypatch.setattr(settings, "groove_services", "music")
+    light = build_server(settings, server.INSTRUCTIONS).instructions
+
+    assert "music_playlist_build" in light
+    assert "deezer_" in everything
+    assert "deezer_" not in light
 
 
 async def test_every_tool_is_documented_and_annotated():

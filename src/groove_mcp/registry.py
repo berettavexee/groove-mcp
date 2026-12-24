@@ -112,15 +112,19 @@ async def _lifespan(_: MCPServer) -> AsyncIterator[None]:
         await close_client()
 
 
-def build_server(settings: Settings, instructions: str) -> MCPServer:
-    """Create a server exposing the registered tools of the enabled groups."""
+def build_server(settings: Settings, instructions: dict[str, str]) -> MCPServer:
+    """Create a server exposing the registered tools of the enabled groups.
+
+    `instructions` has a text for each group that needs one.
+    """
+    groups = enabled_groups({spec.group for spec in REGISTRY}, settings)
+    useful = [text for group, text in instructions.items() if group in groups]
     server = MCPServer(
         "groove-mcp",
         version=__version__,
-        instructions=instructions,
+        instructions="\n".join(["Music metadata from several catalogs.", *useful]),
         lifespan=_lifespan,
     )
-    groups = enabled_groups({spec.group for spec in REGISTRY}, settings)
     for spec in REGISTRY:
         if spec.group in groups:
             server.add_tool(

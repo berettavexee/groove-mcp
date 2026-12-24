@@ -27,6 +27,11 @@ def normalize(text: str) -> str:
     )
 
 
+def main_title(title: str) -> str:
+    """Title to search for, without brackets or featured artists."""
+    return " ".join(_FEATURING.sub("", _BRACKETS.sub(" ", title)).split()) or title
+
+
 def similarity(a: str | None, b: str | None) -> float:
     """Similarity between 0 and 1."""
     if not a or not b:

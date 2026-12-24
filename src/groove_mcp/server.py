@@ -27,17 +27,20 @@ from .config import settings
 from .errors import NotFoundError
 from .registry import build_server, tool
 
-INSTRUCTIONS = """\
-Music metadata from several catalogs.
-
+# What to know about each group of tools; only those exposed are mentioned.
+INSTRUCTIONS = {
+    "music": """\
 Start with music_track_lookup, music_album_lookup or music_artist_lookup: a single
 call merges Deezer, MusicBrainz, lyrics, Wikipedia and more, and returns the IDs
-needed by the other tools. Use the source-specific tools to go further.
-For a playlist, choose the songs or the artists: music_playlist_build does the rest.
+needed by the source-specific tools, if any.
+For a playlist, choose the songs, the artists or a style: music_playlist_build does
+the rest in one call.""",
+    "deezer": """\
 Deezer lists are shortened: "readable": false marks unavailable tracks, and the
-deezer_*_info tools give links and images.
-MusicBrainz allows one request per second, so its tools can take a few seconds.
-"""
+deezer_*_info tools give links and images.""",
+    "musicbrainz": """\
+MusicBrainz allows one request per second, so its tools can take a few seconds.""",
+}
 
 TimeRange = Literal[
     "this_week",
@@ -117,8 +120,9 @@ async def music_artist_lookup(name: str, lang: str = "en", limit: int = 10):
 async def music_playlist_build(
     artists: list[str] | None = None,
     tracks: list[str] | None = None,
-    duration_minutes: int = 120,
-    similar: int = 10,
+    style: str | None = None,
+    duration_minutes: int | None = None,
+    similar: int | None = None,
     favorites: list[str] | None = None,
     exclude: list[str] | None = None,
     since: int | None = None,
@@ -128,31 +132,36 @@ async def music_playlist_build(
 ):
     """Build a playlist in one call, and save it as a CSV file.
 
-    Give `tracks` for a theme or a mood: you choose the songs, this tool finds and
-    checks them. Give `artists` for a style: their popular studio tracks are picked,
-    alternating artists. With both, `tracks` come first. Unavailable tracks and
-    duplicates are left out. The file has the ISRCs: services such as TuneMyMusic or
-    Soundiiz can import it into a streaming account.
+    Give `tracks` to choose the songs yourself: this tool finds and checks them. Give
+    `artists` or a `style` to have popular studio tracks picked, alternating artists.
+    With several of them, `tracks` come first. Unavailable tracks and duplicates are
+    left out. The file has the ISRCs: services such as TuneMyMusic or Soundiiz can
+    import it into a streaming account.
 
     Args:
         artists: Names of the artists to pick tracks from.
         tracks: Songs written "Artist - Title", in playing order (200 at most).
-        duration_minutes: Duration to reach with the tracks of `artists` (10-600).
-            Without `artists`, all the `tracks` are kept, whatever their duration.
-        similar: Number of similar artists to add, chosen by Deezer (0-30). Use 0
-            when `artists` is already the complete list.
+        style: Genre or theme, e.g. "thrash metal": artists come from the public
+            playlists with this name. Short and common names work best.
+        duration_minutes: Duration to reach (10-600), 120 by default. If `tracks` are
+            longer, those out of the period then the last ones are in `left_out`:
+            give some spare songs at the end. By default, all of them are kept.
+        similar: Number of artists similar to `artists` to add, chosen by Deezer
+            (0-30). By default 10, or 0 with a `style`. Use 0 when `artists` is
+            already the complete list.
         favorites: Artists given twice as many tracks as the others. By default,
             `artists` are favored over the similar ones.
         exclude: Names of the artists to leave out.
         since: First year of the period, based on original release dates.
-        until: Last year of the period. Only the tracks of `artists` are filtered:
-            those of `tracks` are kept, and listed in `outside_period`.
+        until: Last year of the period. `tracks` are kept even out of the period,
+            and listed in `outside_period`.
         name: Name of the playlist and of its file.
         save: Write the file. An existing file is never overwritten.
     """
     return await playlist.build(
         artists=artists,
         tracks=tracks,
+        style=style,
         duration_minutes=duration_minutes,
         similar=similar,
         favorites=favorites,

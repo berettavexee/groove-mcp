@@ -11,7 +11,7 @@ from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
-from .cache import cached_items
+from .cache import cached_items, fetch_each
 from .errors import GrooveError
 from .http import ApiClient
 
@@ -302,20 +302,13 @@ async def get_track(track_id: int) -> DeezerTrack:
 
 
 async def _fetch_identities(track_ids: list[int]) -> dict[int, dict]:
-    answers = await asyncio.gather(
-        *(get_track_data(i) for i in track_ids), return_exceptions=True
-    )
-    found = {}
-    for track_id, data in zip(track_ids, answers, strict=True):
-        if isinstance(data, GrooveError):
-            continue
-        if isinstance(data, BaseException):
-            raise data
-        found[track_id] = {
+    return {
+        track_id: {
             "isrc": data.get("isrc") or "",
             "year": int((data.get("release_date") or "0")[:4]) or None,
         }
-    return found
+        for track_id, data in (await fetch_each(track_ids, get_track_data)).items()
+    }
 
 
 async def get_identities(track_ids: Iterable[int]) -> dict[int, dict]:
@@ -327,6 +320,39 @@ async def get_identities(track_ids: Iterable[int]) -> dict[int, dict]:
         "deezer", "/identity", track_ids, _fetch_identities, ttl=lambda _: 30 * 86400
     )
     return found
+
+
+async def _fetch_sample(playlist_id: int) -> list[dict]:
+    data = await _api.get(
+        f"/playlist/{playlist_id}/tracks", {"limit": 100}, check=_check, cache=False
+    )
+    return [
+        {
+            "id": track["id"],
+            "title": track["title"],
+            "duration": track["duration"],
+            "readable": track.get("readable", True),
+            "artist": {k: track["artist"][k] for k in ("id", "name")},
+            "album": {k: track["album"][k] for k in ("id", "title")},
+        }
+        for track in data["data"]
+        # Withdrawn tracks and personal files have no ID, album or artist.
+        if track.get("id")
+        and (track.get("artist") or {}).get("id")
+        and (track.get("album") or {}).get("id")
+    ]
+
+
+async def get_playlist_samples(playlist_ids: Iterable[int]) -> list[list[dict]]:
+    """First 100 tracks of many playlists, without those that Deezer refuses."""
+    samples, _ = await cached_items(
+        "deezer",
+        "/playlist-sample",
+        playlist_ids,
+        lambda ids: fetch_each(ids, _fetch_sample),
+        ttl=lambda _: 7 * 86400,
+    )
+    return list(samples.values())
 
 
 async def get_track_by_isrc(isrc: str) -> dict:

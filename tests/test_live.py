@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from groove_mcp import http, server
+from groove_mcp import http, itunes, server
 from groove_mcp.config import settings
 
 pytestmark = pytest.mark.live
@@ -90,6 +90,21 @@ async def test_live_playlist_by_songs_and_lookup_of_their_years():
     assert playlist["track_count"] == 2
     assert "1980" in playlist["outside_period"][0]  # 2003 on Deezer
     assert len(playlist["outside_period"]) == 1
+
+
+async def test_live_playlist_of_a_style():
+    result = await server.mcp.call_tool(
+        "music_playlist_build", {"style": "city pop", "duration_minutes": 60}
+    )
+
+    playlist = json.loads(result.content[0].text)
+    assert playlist["duration"].startswith(("57:", "58:", "59:", "1:0"))
+    assert "Miki Matsubara" in " ".join(playlist["tracks"])
+
+
+async def test_live_release_years():
+    songs = {("Power Trip", "Executioner's Tax (Swing of the Axe)"): 2017}
+    assert await itunes.get_release_years(songs) == songs
 
 
 @pytest.mark.skipif(not GENIUS_TOKEN, reason="needs GENIUS_ACCESS_TOKEN")

@@ -1,7 +1,7 @@
 """Playlists, assembled here so that only the result reaches the conversation.
 
 Choosing tracks takes dozens of requests and hundreds of candidates, none of which
-the assistant needs to see: it only decides on the songs or on the artists.
+the assistant needs to see: it only decides on the songs, the artists or the style.
 """
 
 import asyncio
@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
 
-from . import deezer, musicbrainz
+from . import deezer, itunes, musicbrainz
 from .config import music_dir, settings
 from .errors import GrooveError, NotFoundError
 from .matching import normalize
@@ -23,11 +23,14 @@ CANDIDATES = 50  # top tracks considered per artist
 MAX_LISTED = 200  # tracks asked for by name
 MIN_SECONDS, MAX_SECONDS = 60, 600  # neither interludes nor whole concerts
 DATING_SECONDS = 30.0  # MCP clients often give up after a minute
-LOOKAHEAD = 10  # tracks dated in advance for artists out of the period
+LOOKAHEAD = 40  # tracks dated in advance, among artists out of the period
+DEFAULT_MINUTES = 120
+STYLE_PLAYLISTS = 20  # public playlists read to learn about a style
+STYLE_ARTISTS = 60
 
 _ALTERNATE = (
     r"\b(?:live|remix(?:ed)?|karaoke|instrumental|acoustic|demo|a cappella|"
-    r"sped up|slowed|nightcore|commentary)\b"
+    r"sped up|slowed|nightcore|commentary|(?<!radio )(?<!album )(?<!single )edit)\b"
 )
 # "Song (Live)" or "Song - Remix", but not "Live Forever".
 _ALTERNATE_TITLE = re.compile(rf"(?:[(\[]|\s[-–—]\s)[^)\]]*{_ALTERNATE}", re.I)
@@ -35,6 +38,11 @@ _ALTERNATE_TITLE = re.compile(rf"(?:[(\[]|\s[-–—]\s)[^)\]]*{_ALTERNATE}", re
 _CHRISTMAS = re.compile(
     r"\b(?:christmas|x-?mas|noël|santa claus|navidad|weihnacht\w*|jingle bells?|"
     r"winter wonderland|let it snow)\b|クリスマス",
+    re.I,
+)
+_REISSUE = re.compile(
+    r"\b(?:remaster\w*|reissue\w*|re-?recorded|anniversary|deluxe|expanded|"
+    r"(?:19|20)\d\d version)\b",
     re.I,
 )
 _LIVE_ALBUM = re.compile(r"\blive (?:at|in|from|on)\b|\bunplugged\b", re.I)
@@ -176,41 +184,81 @@ def _isrc_year(isrc: str) -> int | None:
     return year + (2000 if 2000 + year <= time.localtime().tm_year else 1900)
 
 
+def _song(track: dict) -> itunes.Song:
+    return track["artist"]["name"], track["title"]
+
+
 class _Dates:
     """Years of the original releases, looked up only when a period is requested.
 
-    Deezer often gives the date of a reissue. MusicBrainz knows better, and the ISRC
-    helps with the tracks that it does not have.
+    Deezer often gives the date of a reissue. MusicBrainz knows better, and dates many
+    tracks at once. iTunes is as good but takes a request per track, so it is only
+    asked about the doubtful ones. The last resort is the ISRC, except for artists
+    who are older than the period: their old hits are often reissued, so a track that
+    nobody could date is not used.
     """
 
     def __init__(self, since: int | None, until: int | None) -> None:
         self.since = since or 0
         self.until = until or 9999
         self.requested = bool(since or until)
-        self.approximate = False
+        self.approximate = False  # MusicBrainz is down
+        self.unverified = False  # tracks were given up
         self.years: dict[int, int | None] = {}
+        self.veterans: set[int] = set()  # artists with albums older than the period
 
     def allows(self, track: dict) -> bool:
-        """Whether a track is in the period, or has not been dated yet."""
+        """Whether a track is in the period, or may be when it is not dated yet."""
         if track["id"] not in self.years:
-            return True
+            return not (self.approximate and self._is_veteran(track))
         return self.since <= (self.years[track["id"]] or -1) <= self.until
 
     async def load(self, tracks: list[dict]) -> None:
-        ids = [t["id"] for t in tracks if t["id"] not in self.years]
-        identities = await deezer.get_identities(ids)
-        originals: dict[str, int | None] = {}
+        tracks = [t for t in tracks if t["id"] not in self.years]
+        found = await deezer.get_identities(t["id"] for t in tracks)
+        nothing = {"isrc": "", "year": None}
+        identities = {t["id"]: found.get(t["id"], nothing) for t in tracks}
+        by_isrc: dict[str, int | None] = {}
         if not self.approximate:  # else it is down: do not wait for it again
-            originals, answered = await musicbrainz.get_release_years(
+            by_isrc, answered = await musicbrainz.get_release_years(
                 i["isrc"] for i in identities.values()
             )
             self.approximate = not answered
-        for track_id in ids:
-            identity = identities.get(track_id) or {"isrc": "", "year": None}
-            isrc = identity["isrc"]
-            self.years[track_id] = _original_year(
-                identity["year"], originals.get(isrc), isrc
+
+        def is_unsafe(track: dict) -> bool:
+            names = f"{track['title']} / {track['album']['title']}"
+            known = by_isrc.get(identities[track["id"]]["isrc"])
+            return self._is_veteran(track) and not (
+                known and not _REISSUE.search(names)
             )
+
+        def doubt(track: dict) -> int:
+            year, isrc = (identities[track["id"]][k] for k in ("year", "isrc"))
+            if is_unsafe(track):
+                return 4
+            if by_isrc.get(isrc):
+                # MusicBrainz may only know a reissue, which has its own ISRC.
+                return 1 if self._is_veteran(track) else 0
+            return 2 if abs((year or 0) - (_isrc_year(isrc) or 0)) <= 1 else 3
+
+        # Few requests are allowed: first the most doubtful tracks.
+        by_name = await itunes.get_release_years(
+            _song(t) for t in sorted(tracks, key=doubt, reverse=True) if doubt(t)
+        )
+        for track in tracks:
+            year, isrc = (identities[track["id"]][k] for k in ("year", "isrc"))
+            named = by_name.get(_song(track))
+            known = [y for y in (by_isrc.get(isrc), named) if y]
+            if is_unsafe(track) and not named:
+                self.years[track["id"]] = None
+                self.unverified = True
+                continue
+            self.years[track["id"]] = _original_year(
+                year, min(known, default=None), isrc
+            )
+
+    def _is_veteran(self, track: dict) -> bool:
+        return track["artist"]["id"] in self.veterans
 
     async def without_old(self, pools: list[Pool]) -> list[Pool]:
         """Remove the tracks of albums older than the period, a request per artist.
@@ -227,15 +275,18 @@ class _Dates:
             ),
             return_exceptions=True,
         )
-        old = {
-            album["id"]
-            for albums in _successes(answers)
-            for album in albums["data"]
-            if 0 < int((album.get("release_date") or "0")[:4]) < self.since
-        }
-        return [
-            (w, [t for t in pool if t["album"]["id"] not in old]) for w, pool in pools
-        ]
+        _successes(answers)  # raises when nothing can be done
+        kept = []
+        for (weight, pool), albums in zip(pools, answers, strict=True):
+            old = {
+                album["id"]
+                for album in ([] if isinstance(albums, GrooveError) else albums["data"])
+                if 0 < int((album.get("release_date") or "0")[:4]) < self.since
+            }
+            if old:
+                self.veterans.add(pool[0]["artist"]["id"])
+            kept.append((weight, [t for t in pool if t["album"]["id"] not in old]))
+        return kept
 
 
 async def _find_all(
@@ -301,6 +352,52 @@ async def _pools(
     ]
 
 
+async def _style_pools(style: str, excluded: set[str]) -> list[Pool]:
+    """Tracks that people put in their playlists named after a style.
+
+    Those who listen to a style know it better than the genres of any catalog. An
+    artist found in a single playlist may be a personal taste: it takes two.
+    """
+    found = await deezer.search_data(style, "playlist", 100)
+    playlists: dict[int, int] = {}
+    for item in found["data"]:
+        if 10 <= item["nb_tracks"] <= 1000:
+            playlists.setdefault(item["user"]["id"], item["id"])  # one per person
+    samples = await deezer.get_playlist_samples(
+        list(playlists.values())[:STYLE_PLAYLISTS]
+    )
+
+    artists: Counter[int] = Counter()
+    songs: Counter[tuple[int, str]] = Counter()
+    pools: dict[int, list[dict]] = {}
+    for sample in samples:
+        sample = [t for t in sample if normalize(t["artist"]["name"]) not in excluded]
+        artists.update({t["artist"]["id"] for t in sample})
+        songs.update({(t["artist"]["id"], normalize(t["title"])) for t in sample})
+        for track in sample:
+            pools.setdefault(track["artist"]["id"], []).append(track)
+    shared = [i for i, count in artists.most_common(STYLE_ARTISTS) if count > 1]
+
+    def popularity(track: dict) -> int:
+        return songs[track["artist"]["id"], normalize(track["title"])]
+
+    # The same title by someone else is most often a cover.
+    owners: dict[str, int] = {}
+    for (artist_id, title), _ in songs.most_common():
+        owners.setdefault(title, artist_id)
+    return [
+        (
+            1,
+            [
+                t
+                for t in _playable(sorted(pools[i], key=popularity, reverse=True), i)
+                if owners[normalize(t["title"])] == i
+            ],
+        )
+        for i in shared
+    ]
+
+
 async def _fill(
     pools: list[Pool], target: int, total: int, dates: _Dates
 ) -> tuple[list[dict], str]:
@@ -312,6 +409,7 @@ async def _fill(
     deadline = time.monotonic() + DATING_SECONDS
     pools = await dates.without_old([p for p in pools if p[1]])
     sizes = [len(pool) for _, pool in pools]
+    ahead = LOOKAHEAD // max(1, len(pools))
     late = False
     while True:
         tracks = _arrange([p for p in pools if p[1]], target, total)
@@ -325,7 +423,7 @@ async def _fill(
             return tracks, "Dating tracks takes long: ask again to get more"
         for size, (_, pool) in zip(sizes, pools, strict=True):
             if len(pool) < size:  # an artist mostly known for another period
-                undated += [t for t in pool if t["id"] not in dates.years][:LOOKAHEAD]
+                undated += [t for t in pool if t["id"] not in dates.years][:ahead]
         await dates.load(list({t["id"]: t for t in undated}.values()))
         pools = [(w, [t for t in pool if dates.allows(t)]) for w, pool in pools]
         late = time.monotonic() > deadline
@@ -339,8 +437,9 @@ async def build(
     *,
     artists: list[str] | None = None,
     tracks: list[str] | None = None,
-    duration_minutes: int = 120,
-    similar: int = 10,
+    style: str | None = None,
+    duration_minutes: int | None = None,
+    similar: int | None = None,
     favorites: list[str] | None = None,
     exclude: list[str] | None = None,
     since: int | None = None,
@@ -348,19 +447,23 @@ async def build(
     name: str | None = None,
     save: bool = True,
 ) -> dict:
-    """Build a playlist from songs, from the popular tracks of artists, or both.
+    """Build a playlist from songs, from the popular tracks of artists or of a style.
 
     See the `music_playlist_build` tool for the arguments.
     """
     artists, listed = _clean(artists), _clean(tracks)
     favorites = artists if favorites is None else _clean(favorites)
-    if not (artists or favorites or listed):
-        raise ValueError("Provide at least one artist or one track")
+    style = " ".join((style or "").split())
+    if not (artists or favorites or listed or style):
+        raise ValueError("Provide at least one artist, one track or a style")
     if len(listed) > MAX_LISTED:
         raise ValueError(f"Provide at most {MAX_LISTED} tracks")
     if since and until and since > until:
         raise ValueError("`since` must not be later than `until`")
-    target = max(10, min(duration_minutes, 600)) * 60
+    minutes = DEFAULT_MINUTES if duration_minutes is None else duration_minutes
+    target = max(10, min(minutes, 600)) * 60
+    if similar is None:
+        similar = 0 if style else 10
     excluded = {normalize(n) for n in _clean(exclude)}
     dates = _Dates(since, until)
     missing: list[dict] = []
@@ -370,11 +473,33 @@ async def build(
     chosen = list({t["id"]: t for t in found.values()}.values())
     if dates.requested:
         await dates.load(chosen)
+    already = {(t["artist"]["id"], normalize(t["title"])) for t in chosen}
+    left_out = []
+    if chosen and duration_minutes is not None:
+        # Those out of the period are the first to go, then the last ones.
+        ranked = sorted(chosen, key=lambda t: not dates.allows(t))
+        kept = {t["id"] for t in _arrange([(1, ranked)], target)}
+        left_out = [t for t in chosen if t["id"] not in kept]
+        chosen = [t for t in chosen if t["id"] in kept]
     outside = [t for t in chosen if not dates.allows(t)]
 
+    pools = []
     if artists or favorites:
         pools = await _pools(artists, favorites, excluded, similar, missing)
-        already = {(t["artist"]["id"], normalize(t["title"])) for t in chosen}
+    if style:
+        try:
+            of_style = await _style_pools(style, excluded)
+        except GrooveError as exc:
+            missing.append({"name": style, "error": str(exc)})
+        else:
+            if not of_style:
+                error = "Too few public playlists have this name: try a broader one"
+                missing.append({"name": style, "error": error})
+            named = {pool[0]["artist"]["id"] for _, pool in pools if pool}
+            pools += [
+                p for p in of_style if p[1] and p[1][0]["artist"]["id"] not in named
+            ]
+    if pools:
         pools = [
             (
                 weight,
@@ -391,6 +516,8 @@ async def build(
         chosen += added
         total += sum(t["duration"] for t in added)
         if shortage and total < 0.9 * target:
+            if dates.unverified:
+                shortage = "Some tracks could not be dated: ask again in a minute"
             notes.append(shortage)
     if not chosen:
         if errors := [m["error"] for m in missing if "error" in m]:
@@ -403,7 +530,9 @@ async def build(
     if dates.approximate:
         notes.append("MusicBrainz is unavailable: some years may be those of reissues")
 
-    name = (name or "").strip() or " ".join(["Playlist", *artists[:1]])
+    name = (name or "").strip() or " ".join(
+        ["Playlist", *([style] if style else artists[:1])]
+    )
     file = None
     if save:
         isrcs = {t["id"]: t["isrc"] for t in chosen if t.get("isrc")}
@@ -436,6 +565,7 @@ async def build(
             if artists or favorites
             else None,
             "outside_period": [describe(t) for t in outside],
+            "left_out": [describe(t) for t in left_out],
             "not_found": missing,
             "notes": notes,
         }

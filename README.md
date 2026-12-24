@@ -19,24 +19,33 @@ returns a single record with the IDs needed by the other tools:
   label, genres, tracklist, cover, Wikipedia summary, links
 - `music_artist_lookup` — By name: biography, origin, genres, studio albums, top
   tracks, similar artists, links
-- `music_playlist_build` — From songs or artist names: a playlist saved as a CSV file
+- `music_playlist_build` — From songs, artists or a style: a playlist saved as a CSV file
 
 When a name is not found, the closest ones are suggested.
 `sources` tells what each catalog answered: when one is down, the others still count.
 
 ### Playlists
 `music_playlist_build` makes dozens of requests, but the assistant only receives the
-result. It works in two ways, which can be combined:
+result. It works in three ways, which can be combined:
 
 - **By songs** (`tracks`), for a theme or a mood: the assistant chooses the songs, and
   the tool finds each one, checks that it is available, and keeps the order.
-- **By artists** (`artists`), for a style: the tool picks popular tracks up to the
-  duration you want, without live versions or duplicates, alternates artists, and can
-  add similar ones.
+- **By artists** (`artists`): the tool picks popular tracks up to the duration you want,
+  without live versions, remixes or duplicates, alternates artists, and can add similar
+  ones.
+- **By style** (`style`), e.g. "thrash metal" or "city pop": the tool reads 20 public
+  Deezer playlists with this name, and picks the artists and songs that several people
+  put there.
 
-`since` and `until` restrict the period, based on the **original** release: Deezer often
-gives the date of a reissue, so years come from MusicBrainz, 50 tracks per request.
-Songs asked for by name are never removed: those out of the period are listed.
+With a `duration_minutes`, a list of songs that is too long is shortened: those out of
+the period go first, then the last ones, and `left_out` lists them. Without it, every
+song is kept.
+
+`since` and `until` restrict the period, based on the **original** release, as Deezer
+often gives the date of a reissue. Years come from MusicBrainz, 50 tracks per request,
+then from iTunes for the doubtful ones (20 per minute at most). Songs asked for by name
+are kept even out of the period, and listed. Otherwise, an old artist's track that
+nobody could date is replaced, rather than taking a reissue for a new song.
 
 The CSV file has the ISRC of each track, and can be imported into a streaming account
 with services such as TuneMyMusic or Soundiiz. It is written to your music folder
@@ -72,8 +81,9 @@ Deezer always uses 1 hour, because ranks, fan counts, rights and availability ch
 even for old releases. ListenBrainz "playing now" and recent listens are never cached.
 
 Data that never changes is cached for each track, whatever the request it came from:
-original release years for 90 days (7 days when MusicBrainz does not know them), ISRCs
-and Deezer dates for 30 days. A new playlist only asks for the tracks never seen before.
+original release years for 90 days (7 days when they are unknown), ISRCs and Deezer
+dates for 30 days. A new playlist only asks for the tracks never seen before. The public
+playlists that describe a style are cached for 7 days.
 
 Expired entries are kept for 90 days as a fallback: when an API is down, they are
 served with a warning.
@@ -215,9 +225,8 @@ Everything is optional. Set environment variables, or write them to
 clients rarely start servers from the project directory):
 
 ```bash
-# Tools to expose, by prefix. Fewer tools leave more context to the conversation.
-# Default: all those that are usable with the configured keys.
-GROOVE_SERVICES=music,deezer,musicbrainz
+# Tools to expose, by prefix. Default: all those usable with the configured keys.
+GROOVE_SERVICES=music
 
 # Genius — free token from https://genius.com/api-clients
 GENIUS_ACCESS_TOKEN=your_token_here
@@ -245,6 +254,21 @@ CACHE_DB_PATH=~/.cache/groove-mcp/cache.db
 CACHE_ENABLED=true
 ```
 
+### Which tools to expose
+
+Many clients load the description of every tool in every conversation: about 36,000
+characters with all of them, but only 5,300 with `GROOVE_SERVICES=music`. These four
+tools look up tracks, albums and artists, and build playlists, by querying all the
+catalogs themselves: **start with them**, and add groups when you miss something, e.g.
+`music,deezer,listenbrainz`.
+
+## Usage with Claude Code
+
+```bash
+claude mcp add groove --scope user --env GROOVE_SERVICES=music \
+  -- /home/beretta/code/groove-mcp/.venv/bin/groove-mcp
+```
+
 ## Usage with Claude Desktop
 
 Add to your `claude_desktop_config.json`:
@@ -255,7 +279,7 @@ Add to your `claude_desktop_config.json`:
     "groove": {
       "command": "/home/beretta/code/groove-mcp/.venv/bin/groove-mcp",
       "env": {
-        "GROOVE_SERVICES": "music,deezer,musicbrainz"
+        "GROOVE_SERVICES": "music"
       }
     }
   }

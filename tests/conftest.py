@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
-from groove_mcp import cache, http
+from groove_mcp import cache, http, itunes
 from groove_mcp.config import settings
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -99,4 +99,5 @@ def api(monkeypatch, tmp_path) -> FakeApi:
     }.items():
         monkeypatch.setattr(settings, name, value)
     monkeypatch.setattr(cache, "_cache", None)
+    itunes._year_requests.clear()
     return fake

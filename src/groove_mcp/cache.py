@@ -15,6 +15,7 @@ Only responses describing a single item are adaptive. Searches and lists use the
 default TTL of their service: a new release must be able to show up in them.
 """
 
+import asyncio
 import contextlib
 import hashlib
 import json
@@ -377,6 +378,28 @@ async def cached_items(
         for item_id, value in fetched.items():
             _write(service, f"{endpoint}/{item_id}", value, None, ttl(value))
     return items | expired | fetched, True
+
+
+async def fetch_each(
+    ids: Iterable[Any], fetch_fn: Callable[[Any], Awaitable[Any]]
+) -> dict[Any, Any]:
+    """Fetch items with a request for each, without those that the API refuses.
+
+    Fails only when every request does. Suits the `fetch_fn` of `cached_items`.
+    """
+    ids = list(ids)
+    answers = await asyncio.gather(*(fetch_fn(i) for i in ids), return_exceptions=True)
+    failures = [a for a in answers if isinstance(a, BaseException)]
+    for failure in failures:
+        if not isinstance(failure, GrooveError):
+            raise failure
+    if failures and len(failures) == len(ids):
+        raise failures[0]
+    return {
+        item_id: answer
+        for item_id, answer in zip(ids, answers, strict=True)
+        if not isinstance(answer, BaseException)
+    }
 
 
 async def cached_get(
