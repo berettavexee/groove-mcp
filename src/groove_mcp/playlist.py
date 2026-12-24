@@ -15,9 +15,17 @@ from pathlib import Path
 from . import deezer, genius, itunes, musicbrainz
 from .config import music_dir, settings
 from .errors import GrooveError, NotFoundError
-from .matching import Song, normalize
+from .matching import Song, is_named, normalize, simpler_name
 from .music import find_deezer_artist, search_deezer_track
 from .output import prune
+from .versions import (
+    has_version,
+    is_long,
+    is_unofficial_edit,
+    preference,
+    version_rank,
+    without_version,
+)
 
 CANDIDATES = 50  # top tracks considered per artist
 MAX_LISTED = 200  # tracks asked for by name
@@ -27,11 +35,12 @@ LOOKAHEAD = 40  # tracks dated in advance, among artists out of the period
 SPARE_RATIO = 1.5  # duration dated, compared to the duration needed
 DEFAULT_MINUTES = 120
 STYLE_PLAYLISTS = 20  # public playlists read to learn about a style
+FEW_PLAYLISTS = 5
 STYLE_ARTISTS = 60
 
 _ALTERNATE = (
     r"\b(?:live|remix(?:ed)?|karaoke|instrumental|acoustic|demo|a cappella|"
-    r"sped up|slowed|nightcore|commentary|(?<!radio )(?<!album )(?<!single )edit)\b"
+    r"sped up|slowed|nightcore|commentary)\b"
 )
 # "Song (Live)" or "Song - Remix", but not "Live Forever".
 _ALTERNATE_TITLE = re.compile(rf"(?:[(\[]|\s[-–—]\s)[^)\]]*{_ALTERNATE}", re.I)
@@ -61,7 +70,10 @@ def _clock(seconds: int) -> str:
 
 
 def _playable(tracks: list[dict], artist_id: int) -> list[dict]:
-    """The artist's own studio tracks, each once, in the given order."""
+    """The artist's own studio tracks, each once, in the given order.
+
+    Among several versions of a track, the most usual one is kept.
+    """
     kept: dict[str, dict] = {}
     for track in tracks:
         album = (track.get("album") or {}).get("title") or ""
@@ -71,10 +83,13 @@ def _playable(tracks: list[dict], artist_id: int) -> list[dict]:
             and MIN_SECONDS <= track["duration"] <= MAX_SECONDS
             and not _ALTERNATE_TITLE.search(track["title"])
             and not _ALTERNATE_TITLE.search(album)
+            and not is_unofficial_edit(track["title"])
             and not _LIVE_ALBUM.search(album)
             and not _CHRISTMAS.search(f"{track['title']} / {album}")
         ):
-            kept.setdefault(normalize(track["title"]), track)
+            name = normalize(track["title"])
+            if name not in kept or preference(track) < preference(kept[name]):
+                kept[name] = track  # at the place of the first version
     return list(kept.values())
 
 
@@ -253,7 +268,8 @@ class _Dates:
                 return 4
             if by_isrc.get(isrc):
                 # MusicBrainz may only know a reissue, which has its own ISRC.
-                return 1 if self._is_veteran(track) else 0
+                suspect = self._is_veteran(track) or has_version(track["title"])
+                return 1 if suspect else 0
             return 2 if abs((year or 0) - (_isrc_year(isrc) or 0)) <= 1 else 3
 
         by_name = await _years_by_name(
@@ -366,20 +382,58 @@ async def _pools(
     ]
 
 
-async def _style_pools(style: str, excluded: set[str]) -> list[Pool]:
+async def _usual_version(track: dict) -> dict:
+    """The version that people know of a long or remixed track, if there is one."""
+    if not (is_long(track) or version_rank(track["title"], track["album"]["title"])):
+        return track
+    title, artist = without_version(track["title"]), track["artist"]
+    try:
+        found = await search_deezer_track(title, artist["name"])
+    except GrooveError:
+        return track
+    is_better = (
+        found["artist"]["id"] == artist["id"]
+        and normalize(without_version(found["title"])) == normalize(title)
+        and _playable([found], artist["id"])
+        and preference(found) < preference(track)
+    )
+    return found if is_better else track
+
+
+async def _style_playlists(style: str) -> tuple[list[int], str]:
+    """Public playlists named after a style, and the name that they have.
+
+    The search of Deezer is approximate: "muzica de nuntă" (wedding music) finds the
+    Portuguese "música de ninar" (lullabies). Only the names that fit are kept.
+    """
+    best: tuple[list[int], str] = ([], style)
+    for name in filter(None, (style, simpler_name(style))):
+        found = await deezer.search_data(name, "playlist", 100)
+        playlists: dict[int, int] = {}
+        for item in found["data"]:
+            if 10 <= item["nb_tracks"] <= 1000 and is_named(name, item["title"]):
+                playlists.setdefault(item["user"]["id"], item["id"])  # one per person
+        if len(playlists) > len(best[0]):
+            best = list(playlists.values()), name
+        if len(playlists) >= FEW_PLAYLISTS:
+            break
+    return best
+
+
+async def _style_pools(style: str, excluded: set[str]) -> tuple[list[Pool], str]:
     """Tracks that people put in their playlists named after a style.
 
     Those who listen to a style know it better than the genres of any catalog. An
     artist found in a single playlist may be a personal taste: it takes two.
+    Also returns what the assistant should know about these playlists.
     """
-    found = await deezer.search_data(style, "playlist", 100)
-    playlists: dict[int, int] = {}
-    for item in found["data"]:
-        if 10 <= item["nb_tracks"] <= 1000:
-            playlists.setdefault(item["user"]["id"], item["id"])  # one per person
-    samples = await deezer.get_playlist_samples(
-        list(playlists.values())[:STYLE_PLAYLISTS]
-    )
+    playlists, name = await _style_playlists(style)
+    samples = await deezer.get_playlist_samples(playlists[:STYLE_PLAYLISTS])
+    note = ""
+    if name != style:
+        note = f'Few public playlists are named "{style}": "{name}" was used instead'
+    elif len(playlists) < FEW_PLAYLISTS:
+        note = f'Only {len(playlists)} public playlists are named "{style}"'
 
     artists: Counter[int] = Counter()
     songs: Counter[tuple[int, str]] = Counter()
@@ -409,7 +463,7 @@ async def _style_pools(style: str, excluded: set[str]) -> list[Pool]:
             ],
         )
         for i in shared
-    ]
+    ], note
 
 
 async def _fill(
@@ -438,10 +492,33 @@ async def _fill(
             [p for p, _ in left], target * ratio, total, [o for _, o in left]
         )
 
+    checked: set[int] = set()
+
+    async def use_usual_versions(tracks: list[dict]) -> bool:
+        """Replace the versions that few people know. Whether there were any."""
+        unchecked = [t for t in tracks if t["id"] not in checked]
+        better = await asyncio.gather(*(_usual_version(t) for t in unchecked))
+        replaced = {
+            old["id"]: new
+            for old, new in zip(unchecked, better, strict=True)
+            if new is not old
+        }
+        checked.update(t["id"] for t in (*unchecked, *better))
+        for old in unchecked:
+            # A remix may be much more recent than the original, to be dated then.
+            if old["id"] in replaced and version_rank(old["title"]) < 2:
+                new_id = replaced[old["id"]]["id"]
+                dates.years.setdefault(new_id, dates.years.get(old["id"]))
+        for _, pool in pools:
+            pool[:] = [replaced.get(t["id"], t) for t in pool]
+        return bool(replaced)
+
     while True:
         tracks = arrange(1)
         undated = [t for t in tracks if t["id"] not in dates.years]
         if not dates.requested or not undated:
+            if await use_usual_versions(tracks):
+                continue  # they are shorter, so there may be room for more
             exhausted = len(tracks) == sum(len(pool) for _, pool in pools)
             return tracks, "Not enough tracks: add artists" if exhausted else ""
         if late:
@@ -517,13 +594,18 @@ async def build(
         pools = await _pools(artists, favorites, excluded, similar, missing)
     if style:
         try:
-            of_style = await _style_pools(style, excluded)
+            of_style, note = await _style_pools(style, excluded)
         except GrooveError as exc:
             missing.append({"name": style, "error": str(exc)})
         else:
             if not of_style:
-                error = "Too few public playlists have this name: try a broader one"
+                error = (
+                    "Too few public playlists have this name:"
+                    " try a broader or more common one, or give artists"
+                )
                 missing.append({"name": style, "error": error})
+            elif note:
+                notes.append(note)
             named = {pool[0]["artist"]["id"] for _, pool in pools if pool}
             pools += [
                 p for p in of_style if p[1] and p[1][0]["artist"]["id"] not in named

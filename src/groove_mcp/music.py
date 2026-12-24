@@ -25,11 +25,13 @@ from .errors import GrooveError, NotFoundError
 from .matching import name_similarity, resembles, similarity, track_score
 from .musicbrainz import credit_name
 from .output import prune
+from .versions import preference, without_version
 
 T = TypeVar("T")
 
 MIN_SCORE = 0.6
 CANDIDATES = 15
+TRACK_CANDIDATES = 30  # some hits have dozens of versions
 MAX_BIOGRAPHY = 1500  # characters
 
 
@@ -90,6 +92,24 @@ def _positive(value: Any) -> Any:
 # --- Tracks ---
 
 
+def _choose_track(tracks: list[dict], title: str, artist: str | None) -> dict | None:
+    """The track with this title, in the version asked for or else the usual one."""
+
+    song = without_version(title)
+
+    def score(track: dict) -> float:
+        by = name_similarity(artist, track["artist"]["name"]) if artist else 1
+        return min(similarity(song, without_version(track["title"])), by)
+
+    best = max(map(score, tracks), default=0)
+    if best < MIN_SCORE:
+        return None
+    return min(
+        (t for t in tracks if score(t) > best - 0.01),
+        key=lambda t: (t.get("readable") is False, preference(t, title)),
+    )
+
+
 async def search_deezer_track(title: str, artist: str | None) -> dict:
     """Best match for a track, as found in search results (ISRC included)."""
     queries = [f"{artist} {title}" if artist else title]
@@ -97,17 +117,9 @@ async def search_deezer_track(title: str, artist: str | None) -> dict:
         queries.insert(0, f"artist:{_quote(artist)} track:{_quote(title)}")
     suggestions = []
     for query in queries:
-        data = await deezer.search_data(query, "track", CANDIDATES)
+        data = await deezer.search_data(query, "track", TRACK_CANDIDATES)
         suggestions += _suggest(data["data"], title, artist)
-        found = _best(
-            data["data"],
-            # Between equals, prefer a track that can be played.
-            lambda t: (
-                track_score(title, artist, t["title"], t["artist"]["name"])
-                - 0.01 * (t.get("readable") is False)
-            ),
-        )
-        if found:
+        if found := _choose_track(data["data"], title, artist):
             return found
     raise NotFoundError("No matching Deezer track", suggestions)
 

@@ -1,0 +1,114 @@
+"""Tests for the versions of songs, on titles found on Deezer."""
+
+import pytest
+
+from groove_mcp.versions import (
+    has_version,
+    is_unofficial_edit,
+    preference,
+    version_rank,
+    without_version,
+)
+
+
+@pytest.mark.parametrize(
+    ("title", "album", "rank"),
+    [
+        ("Mr. Vain", "Serenity", 0),
+        ("Mr. Vain (Original Radio Edit)", "Mr. Vain", 0),
+        ('Rhythm Is a Dancer (7" Edit)', "The Madman's Return", 0),
+        ("Come Together - Remastered 2009", "Abbey Road", 0),
+        ("L'amour Toujours (Small Mix)", "L'Amour Toujour (Maxi)", 0),
+        ("Toca's Miracle (2000 Radio Mix)", "Toca's Miracle", 0),
+        ("Blue (Da Ba Dee)", "Europop", 0),
+        ("Frog (feat. Liv Grace)", "Frog", 0),
+        ("Dance The Night (From Barbie The Album)", "Barbie", 0),
+        ("Super Trouper (Original Motion Picture Soundtrack)", "Mamma Mia", 0),
+        ("Bailando (Extended Radio Version)", "Bailando", 1),
+        ("Dreamer (Re-Original Club Mix)", "Dreamer", 1),
+        ("Toca's Miracle (2008 Inpetto Radio Mix)", "Toca's Miracle", 2),
+        ("Dreamer (Remix)", "Dreamer", 2),
+        ("If You Wanna Party", "If You Wanna Party (Rework 2K17)", 2),
+        ("Dreamer (Re-Recorded / Remastered)", "Dreamer", 3),
+        ("Hung Up (Live)", "Confessions Tour", 3),
+    ],
+)
+def test_version_rank(title, album, rank):
+    assert version_rank(title, album) == rank
+
+
+def test_a_subtitle_is_not_a_version():
+    title = "Blue (Da Ba Dee) (DJ Ponte Ice Pop Radio)"
+
+    assert without_version(title) == "Blue (Da Ba Dee)"
+    assert without_version("Mr. Vain - Radio Edit") == "Mr. Vain"
+    assert without_version("(Live)") == "(Live)"
+    assert has_version(title)
+    assert not has_version("Blue (Da Ba Dee)")
+
+
+def test_unofficial_edits():
+    assert is_unofficial_edit("More Than A Woman (SG's Paradise Edit)")
+    assert not is_unofficial_edit("Blue (Da Ba Dee) (Video Edit)")
+    assert not is_unofficial_edit("If You Wanna Party (Aladino Radio Edit)")
+
+
+def version(title, minutes, popularity):
+    return {
+        "title": title,
+        "duration": minutes * 60,
+        "rank": popularity,
+        "album": {"title": "Album"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("album", "single", "expected"),
+    [
+        (900, 700, "Song"),
+        (900, 850, "Song (Radio Edit)"),
+        (600, 900, "Song (Radio Edit)"),
+    ],
+)
+def test_the_version_that_people_know(album, single, expected):
+    versions = [
+        version("Song (Someone Remix)", 3, 999),
+        version("Song", 6, album),
+        version("Song (Radio Edit)", 4, single),
+    ]
+
+    assert min(versions, key=preference)["title"] == expected
+
+
+def test_the_version_asked_for_wins():
+    versions = [
+        version("Song", 4, 999),
+        version("Song (2008 Someone Radio Mix)", 3, 500),
+        version("Song (2000 Radio Mix)", 3, 100),
+    ]
+
+    def chosen(asked):
+        return min(versions, key=lambda v: preference(v, asked))["title"]
+
+    assert chosen("Song (2000 Radio Mix)") == "Song (2000 Radio Mix)"
+    assert chosen("Song (Someone Mix)") == "Song (2008 Someone Radio Mix)"
+    assert chosen("Song") == "Song"
+
+
+@pytest.mark.parametrize(
+    ("asked", "expected"),
+    [
+        ("Song (Radio Edit)", "Song"),
+        ("Song (Acoustic)", "Song"),
+        ("Song (Live in Paris)", "Song (Live at Wembley)"),
+        ("Song (Live)", "Song (Live at Wembley)"),
+    ],
+)
+def test_a_version_that_is_missing(asked, expected):
+    versions = [
+        version("Song (Live at Wembley)", 4, 999),
+        version("Song (Someone Edit)", 4, 800),
+        version("Song", 4, 100),
+    ]
+
+    assert min(versions, key=lambda v: preference(v, asked))["title"] == expected

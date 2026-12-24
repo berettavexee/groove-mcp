@@ -331,6 +331,7 @@ async def _fetch_sample(playlist_id: int) -> list[dict]:
             "id": track["id"],
             "title": track["title"],
             "duration": track["duration"],
+            "rank": track.get("rank"),
             "readable": track.get("readable", True),
             "artist": {k: track["artist"][k] for k in ("id", "name")},
             "album": {k: track["album"][k] for k in ("id", "title")},

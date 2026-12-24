@@ -578,15 +578,21 @@ def sample(*tracks):
     return {"data": list(tracks)}
 
 
+def named(playlist_id, title="Thrash Metal", user=None, nb_tracks=50):
+    return {
+        "id": playlist_id,
+        "title": title,
+        "nb_tracks": nb_tracks,
+        "user": {"id": user or playlist_id},
+    }
+
+
 @pytest.fixture
 def style(api):
     """Playlists of several people, one of whom has two."""
     api.add(f"{DEEZER}/search/playlist", {"data": [
-        {"id": 1, "nb_tracks": 50, "user": {"id": 1}},
-        {"id": 2, "nb_tracks": 50, "user": {"id": 2}},
-        {"id": 3, "nb_tracks": 50, "user": {"id": 2}},
-        {"id": 4, "nb_tracks": 5000, "user": {"id": 4}},
-        {"id": 5, "nb_tracks": 50, "user": {"id": 5}},
+        named(1), named(2), named(3, user=2), named(4, nb_tracks=5000),
+        named(6, title="Trash Mental"), named(5),
     ]})  # fmt: skip
     api.add(f"{DEEZER}/playlist/1/tracks", sample(
         track(1, 1, "Rarity"), track(1, 2, "Hit"), track(2, 1, "Anthem"),
@@ -614,6 +620,92 @@ async def test_a_style_comes_from_public_playlists(style):
     ]
     read = [u for u in style.urls() if "/tracks" in u]
     assert read == [f"{DEEZER}/playlist/{i}/tracks" for i in (1, 2, 5)]
+
+
+async def test_a_style_with_few_playlists_is_simplified(style):
+    result = await playlist.build(style="Musique metal", save=False)
+
+    assert [r.url.params["q"] for r in style.requests[:2]] == ["Musique metal", "metal"]
+    assert result["track_count"] == 4
+    assert result["notes"][0] == (
+        'Few public playlists are named "Musique metal": "metal" was used instead'
+    )
+
+
+async def test_a_narrow_choice_is_reported(style):
+    result = await playlist.build(style="metal", save=False)
+
+    assert result["notes"][0] == 'Only 3 public playlists are named "metal"'
+
+
+@pytest.mark.parametrize(
+    ("asked", "found", "expected"),
+    [
+        # A name after a dash is a version too.
+        ("Hit", ["Hit - Remastered 2009", "Hit (Live)"], "Hit - Remastered 2009"),
+        ("Hit - Radio Edit", ["Hit (Live)", "Hit (Radio Edit)"], "Hit (Radio Edit)"),
+        ("Hit (Live)", ["Hit", "Hit (Live)"], "Hit (Live)"),
+    ],
+)
+async def test_the_version_of_a_named_song(api, asked, found, expected):
+    tracks = [track(1, i, title) for i, title in enumerate(found)]
+    api.add(f"{DEEZER}/search/track", sample(*tracks))
+
+    result = await playlist.build(tracks=[f"Alpha - {asked}"], save=False)
+
+    assert result["tracks"] == [f"Alpha - {expected} (4:00)"]
+
+
+async def test_the_popular_version_of_an_artist_is_kept(api):
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Alpha"}]})
+    api.add(f"{DEEZER}/artist/1/top", sample(
+        track(1, 1, "Hit (Extended Mix)", rank=900),
+        track(1, 2, "Anthem", rank=800),
+        track(1, 3, "Hit", rank=700),
+    ))  # fmt: skip
+
+    result = await playlist.build(artists=["Alpha"], similar=0, save=False)
+
+    assert result["tracks"] == ["Alpha - Hit (4:00)", "Alpha - Anthem (4:00)"]
+
+
+async def test_unusual_versions_are_replaced(api):
+    """The remix that playlists have gives way to the version people know."""
+    remix = track(1, 1, "Hit (Someone Club Mix)", duration=420, rank=900)
+    api.add(f"{DEEZER}/search/playlist", {"data": [named(1), named(2)]})
+    api.add(f"{DEEZER}/playlist/1/tracks", sample(remix, track(2, 1, "Anthem")))
+    api.add(f"{DEEZER}/playlist/2/tracks", sample(remix, track(2, 1, "Anthem")))
+    api.add(f"{DEEZER}/search/track", sample(
+        remix,
+        track(1, 2, "Hit", duration=400, rank=500),
+        track(1, 3, "Hit (Radio Edit)", duration=200, rank=600),
+        track(1, 4, "Hit (Live)", duration=200, rank=999),
+    ))  # fmt: skip
+
+    result = await playlist.build(style="metal", save=False)
+
+    assert result["tracks"] == [
+        "Alpha - Hit (Radio Edit) (3:20)",
+        "Bravo - Anthem (4:00)",
+    ]
+    assert api.urls().count(f"{DEEZER}/search/track") == 1  # not for "Anthem"
+
+
+async def test_an_old_song_does_not_take_the_date_of_its_remix(api):
+    """Replacing a recent remix by the original must not hide that it is old."""
+    remix = track(1, 1, "Hit (Someone Mix)")
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Alpha"}]})
+    api.add(f"{DEEZER}/artist/1/albums", {"data": []})
+    api.add(f"{DEEZER}/artist/1/top", {"data": [remix, track(1, 5, "Recent")]})
+    api.add(f"{DEEZER}/search/track", sample(track(1, 2, "Hit")))
+    for i, year in ((1001, 2020), (1002, 1980), (1005, 2020)):
+        api.add(f"{DEEZER}/track/{i}", details(i, year))
+    api.add(MB, mb_answer({1001: 2020, 1005: 2020, 1002: 1980}))
+    api.add(ITUNES, itunes_answer())
+
+    result = await playlist.build(artists=["Alpha"], similar=0, since=2006, save=False)
+
+    assert result["tracks"] == ["Alpha - Recent (4:00, 2020)"]
 
 
 async def test_a_style_is_remembered(style):

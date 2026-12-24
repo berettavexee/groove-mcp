@@ -140,7 +140,8 @@ async def music_playlist_build(
 
     Args:
         artists: Names of the artists to pick tracks from.
-        tracks: Songs written "Artist - Title", in playing order (200 at most).
+        tracks: Songs written "Artist - Title", in playing order (200 at most). The
+            usual version is taken, unless you add one: "Title (Extended Mix)".
         style: Genre or theme, e.g. "thrash metal": artists come from the public
             playlists with this name. Short and common names work best.
         duration_minutes: Duration to reach (10-600), 120 by default. If `tracks` are

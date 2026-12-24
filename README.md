@@ -29,13 +29,16 @@ When a name is not found, the closest ones are suggested.
 result. It works in three ways, which can be combined:
 
 - **By songs** (`tracks`), for a theme or a mood: the assistant chooses the songs, and
-  the tool finds each one, checks that it is available, and keeps the order.
+  the tool finds each one, checks that it is available, and keeps the order. Between
+  versions, it takes the original or its radio edit, whichever is the most popular,
+  unless you name another one: "Fragma - Toca's Miracle (2008 Inpetto Radio Mix)".
 - **By artists** (`artists`): the tool picks popular tracks up to the duration you want,
   without live versions, remixes or duplicates, alternates artists, and can add similar
   ones.
 - **By style** (`style`), e.g. "thrash metal" or "city pop": the tool reads 20 public
   Deezer playlists with this name, and picks the artists and songs that several people
-  put there.
+  put there. When there are too few, words such as "music" are left out of the name,
+  and `notes` tells which name was used.
 
 With a `duration_minutes`, a list of songs that is too long is shortened: those out of
 the period go first, then the last ones, and `left_out` lists them. Without it, every

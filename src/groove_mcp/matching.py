@@ -20,10 +20,30 @@ _VERSION = re.compile(
 )
 
 
+# Words that people add to the name of a style, or leave out of it.
+_LINKING = frozenset(
+    "a and d de des du e et for in l la le les of pour si the y".split()
+)
+_GENERIC = frozenset(
+    """best cantece hits mix music musica musik musique musiques muzica playlist
+    playlists song songs""".split()
+)
+
+
+def _fold(text: str) -> str:
+    """Lowercase, without accents."""
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in text if not unicodedata.combining(c)).casefold()
+
+
+def words(text: str) -> list[str]:
+    """All the words of a text, brackets included, without accents or punctuation."""
+    return re.findall(r"[^\W_]+", _fold(text))
+
+
 def normalize(text: str) -> str:
     """Lowercase, without accents, punctuation, brackets or featured artists."""
-    text = unicodedata.normalize("NFKD", text)
-    text = "".join(c for c in text if not unicodedata.combining(c)).casefold()
+    text = _fold(text)
     stripped = _FEATURING.sub("", _BRACKETS.sub(" ", text))
     # Keep the original when stripping leaves nothing, e.g. "(What's...)".
     return " ".join(_NOT_WORD.sub(" ", stripped).split()) or " ".join(
@@ -59,6 +79,40 @@ def resembles(asked: str, found: str) -> bool:
     if a.isspace() or b.isspace():
         return False
     return a in b or b in a or similarity(asked, found) >= 0.6
+
+
+def _key_words(text: str) -> list[str]:
+    found = words(text)
+    kept = [w for w in found if w not in _LINKING]
+    # Every letter counts in "d&b".
+    return kept if any(len(w) > 1 for w in kept) else found
+
+
+def is_named(name: str, title: str) -> bool:
+    """Whether a title has all the words of a name, in any order.
+
+    Spaces do not matter: "Euro Dance" and "Lofi" stand for "eurodance" and "lo-fi".
+    """
+    wanted, found = _key_words(name), _key_words(title)
+    if not wanted:
+        return False
+    joined = "".join(wanted)
+    if set(wanted) <= set(words(title)):
+        return True
+    if not joined.isascii():  # Japanese, among others, has no spaces
+        return joined in "".join(found)
+    return any(
+        "".join(found[i:j]) == joined
+        for i in range(len(found))
+        for j in range(i + 1, len(found) + 1)
+    )
+
+
+def simpler_name(name: str) -> str:
+    """Name without the words that say little, or nothing if it is already simple."""
+    wanted = _key_words(name)
+    kept = [w for w in wanted if w not in _GENERIC]
+    return " ".join(kept) if len(kept) < len(wanted) else ""
 
 
 def track_score(

@@ -3,11 +3,13 @@
 import pytest
 
 from groove_mcp.matching import (
+    is_named,
     main_title,
     name_similarity,
     normalize,
     resembles,
     similarity,
+    simpler_name,
     track_score,
 )
 
@@ -86,3 +88,31 @@ def test_names_with_a_second_name():
     assert name_similarity("Someone Else", found) < 0.6
     assert name_similarity("x", None) == 0
     assert track_score("King", "Years & Years", "King", found) == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "title", "expected"),
+    [
+        ("muzica de nuntă", "Muzica nunta 2024", True),
+        ("muzica de nunta", "Música de Ninar 👶", False),
+        ("muzica populara", "Musica popular portuguesa", False),
+        ("thrash metal", "[Metal] best_of Thrash", True),
+        ("eurodance", "Euro Dance 90", True),
+        ("lo-fi", "Lofi beats", True),
+        ("hore", "Choregraphies", False),  # whole words only
+        ("シティポップ", "シティポップ名曲", True),
+        ("русский рок", "Рок русский", True),
+        ("d&b", "Best of D&B", True),
+        ("d&b", "R&B hits", False),
+        ("la", "Tout sauf ça", False),
+        ("!?", "Anything", False),
+    ],
+)
+def test_is_named(name, title, expected):
+    assert is_named(name, title) is expected
+
+
+def test_simpler_name():
+    assert simpler_name("muzica de nuntă") == "nunta"
+    assert simpler_name("thrash metal") == ""
+    assert simpler_name("music") == ""
