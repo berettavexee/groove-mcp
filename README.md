@@ -32,6 +32,8 @@ result. It works in three ways, which can be combined:
   the tool finds each one, checks that it is available, and keeps the order. Between
   versions, it takes the original or its radio edit, whichever is the most popular,
   unless you name another one: "Fragma - Toca's Miracle (2008 Inpetto Radio Mix)".
+  When there is only a remix, a live version or an excerpt, `notes` says so. Songs of an
+  artist are also searched under the name of a band, e.g. "Bob Marley & The Wailers".
 - **By artists** (`artists`): the tool picks popular tracks up to the duration you want,
   without live versions, remixes or duplicates, alternates artists, and can add similar
   ones.

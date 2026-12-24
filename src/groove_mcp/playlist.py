@@ -20,7 +20,9 @@ from .music import find_deezer_artist, search_deezer_track
 from .output import prune
 from .versions import (
     has_version,
+    is_imitation,
     is_long,
+    is_other_version,
     is_unofficial_edit,
     preference,
     version_rank,
@@ -84,6 +86,7 @@ def _playable(tracks: list[dict], artist_id: int) -> list[dict]:
             and not _ALTERNATE_TITLE.search(track["title"])
             and not _ALTERNATE_TITLE.search(album)
             and not is_unofficial_edit(track["title"])
+            and not is_imitation(track["title"], album)
             and not _LIVE_ALBUM.search(album)
             and not _CHRISTMAS.search(f"{track['title']} / {album}")
         ):
@@ -338,13 +341,22 @@ async def _find_all(
     return found
 
 
-async def _find_track(text: str) -> dict:
-    """Find a track written "Artist - Title"."""
+def _split(text: str) -> tuple[str, str]:
+    """Artist, possibly empty, and title of a track written "Artist - Title"."""
     artist, _, title = re.sub(r"\s+[-–—]\s+", "\n", text, count=1).rpartition("\n")
+    return artist, title
+
+
+async def _find_track(text: str) -> dict:
+    artist, title = _split(text)
     track = await search_deezer_track(title, artist or None)
     if track.get("readable") is False:
         raise GrooveError("Not available on Deezer in this country")
     return track
+
+
+async def _find_artist(name: str) -> dict:
+    return await find_deezer_artist(name, or_band=True)
 
 
 async def _pools(
@@ -362,7 +374,7 @@ async def _pools(
     if not names:
         raise ValueError("Every artist is excluded")
     weights: dict[int, int] = {}
-    for name, artist in (await _find_all(names, find_deezer_artist, missing)).items():
+    for name, artist in (await _find_all(names, _find_artist, missing)).items():
         weight = 2 if normalize(name) in favored else 1
         weights[artist["id"]] = max(weight, weights.get(artist["id"], 1))
     if not weights:
@@ -588,6 +600,15 @@ async def build(
         left_out = [t for t in chosen if t["id"] not in kept]
         chosen = [t for t in chosen if t["id"] in kept]
     outside = [t for t in chosen if not dates.allows(t)]
+    kept = {t["id"] for t in chosen}
+    others = {
+        t["id"]: f"{t['artist']['name']} - {t['title']}"
+        for text, t in found.items()
+        if t["id"] in kept and is_other_version(t, _split(text)[1])
+    }
+    if others:
+        names = "; ".join(others.values())
+        notes.append(f"The usual version was not found, another one is used: {names}")
 
     pools = []
     if artists or favorites:

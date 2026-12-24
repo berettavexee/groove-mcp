@@ -73,6 +73,13 @@ def name_similarity(asked: str | None, found: str | None) -> float:
     return max(similarity(asked, name) for name in names)
 
 
+def is_led_by(name: str, band: str) -> bool:
+    """Whether a band is named after its leader, as "hide with Spread Beaver"."""
+    leader = re.escape(" ".join(_fold(name).split()))
+    linked = r"\s*(?:[&+]|\b(?:and|with|et|y|und)\b)\s*\w"
+    return bool(leader and re.match(leader + linked, _fold(band)))
+
+
 def resembles(asked: str, found: str) -> bool:
     """Whether a name that does not match is still worth suggesting."""
     a, b = f" {normalize(asked)} ", f" {normalize(found)} "

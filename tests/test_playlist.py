@@ -656,6 +656,97 @@ async def test_the_version_of_a_named_song(api, asked, found, expected):
     assert result["tracks"] == [f"Alpha - {expected} (4:00)"]
 
 
+BAND = {"id": 9, "name": "Alpha with The Others"}
+
+
+def by_band(title, rank=0):
+    return track(1, 9, title, rank=rank, artist=BAND)
+
+
+@pytest.mark.parametrize(
+    ("alone", "band", "expected"),
+    [
+        (None, 100, "Alpha with The Others - Hit"),
+        ("Hit (Someone Remix)", 100, "Alpha with The Others - Hit"),
+        ("Hit", 190, "Alpha - Hit"),  # the exact name is safer...
+        (
+            "Hit",
+            900,
+            "Alpha with The Others - Hit",
+        ),  # ... unless hardly anyone knows it
+    ],
+)
+async def test_a_song_may_be_by_the_band_of_an_artist(api, alone, band, expected):
+    tracks = [track(1, 1, alone, rank=100)] if alone else []
+    tracks += [by_band("Hit", band), track(2, 1, "Hit", rank=999)]
+    api.add(f"{DEEZER}/search/track", sample(*tracks))
+
+    result = await playlist.build(tracks=["Alpha - Hit"], save=False)
+
+    assert result["tracks"] == [f"{expected} (4:00)"]
+    assert "notes" not in result
+
+
+async def test_the_original_is_searched_further_than_a_remix(api):
+    """The exact search of Deezer misses songs that the approximate one finds."""
+    api.add(f"{DEEZER}/search/track", sample(track(1, 1, "Hit (Someone Remix)")))
+    api.add(f"{DEEZER}/search/track", sample(track(1, 2, "Hit")))
+
+    result = await playlist.build(tracks=["Alpha - Hit"], save=False)
+
+    assert result["tracks"] == ["Alpha - Hit (4:00)"]
+
+
+async def test_another_version_is_reported(api):
+    api.add(f"{DEEZER}/search/track", sample(
+        track(1, 1, "Hit (Someone Remix)"), track(1, 2, "Anthem (Live)"),
+    ))  # fmt: skip
+
+    result = await playlist.build(
+        tracks=["Alpha - Hit", "Alpha - Anthem (Live)"], save=False
+    )
+
+    assert result["track_count"] == 2
+    assert result["notes"] == [
+        "The usual version was not found, another one is used:"
+        " Alpha - Hit (Someone Remix)"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fans", "band_fans", "expected"),
+    [
+        (None, 5, BAND["name"]),
+        (1000, 90_000, "Alpha"),
+        (1000, 900_000, BAND["name"]),
+    ],
+)
+async def test_the_band_of_an_artist(api, fans, band_fans, expected):
+    artists = [BAND | {"nb_fan": band_fans}]
+    if fans:
+        artists.append({"id": 1, "name": "Alpha", "nb_fan": fans})
+    api.add(f"{DEEZER}/search/artist", {"data": artists})
+    api.add(f"{DEEZER}/artist/9/top", sample(by_band("Hit")))
+    api.add(f"{DEEZER}/artist/1/top", sample(track(1, 1, "Hit")))
+
+    result = await playlist.build(artists=["Alpha"], similar=0, save=False)
+
+    assert result["tracks"] == [f"{expected} - Hit (4:00)"]
+
+
+async def test_copies_are_not_picked_or_suggested(api):
+    copy = track(2, 1, "Hit Originally Performed By Alpha")
+    api.add(f"{DEEZER}/search/track", sample(copy, track(2, 2, "Hit Parade")))
+    api.add(f"{DEEZER}/search/playlist", {"data": [named(1), named(2)]})
+    for i in (1, 2):
+        api.add(f"{DEEZER}/playlist/{i}/tracks", sample(copy, track(1, 1, "Anthem")))
+
+    result = await playlist.build(style="metal", tracks=["Alpha - Hit"], save=False)
+
+    assert result["tracks"] == ["Alpha - Anthem (4:00)"]
+    assert result["not_found"][0]["did_you_mean"] == ["Hit Parade by Bravo"]
+
+
 async def test_the_popular_version_of_an_artist_is_kept(api):
     api.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Alpha"}]})
     api.add(f"{DEEZER}/artist/1/top", sample(

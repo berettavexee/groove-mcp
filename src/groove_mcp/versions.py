@@ -5,6 +5,7 @@ Catalogs have dozens of versions of the same hit: "Song", "Song (Radio Edit)", "
 """
 
 import re
+import unicodedata
 
 from .matching import words
 
@@ -12,7 +13,9 @@ LONG_SECONDS = 300  # beyond, there is often a shorter version made for the radi
 SHORT_BONUS = 1.1  # which is preferred when it is almost as popular
 
 # What is between brackets, or after a dash.
-_PART = re.compile(r"\s*[(\[]([^()\[\]]*)[)\]]|\s+[-–—]\s+([^()\[\]]+)")
+_PART = re.compile(
+    r"\s*[(\[（【]([^()\[\]（）【】]*)[)\]）】]|\s+[-–—]\s+([^()\[\]（）【】]+)"
+)
 _ORIGIN = frozenset({"feat", "ft", "featuring", "with", "from"})
 _SOUNDTRACK = frozenset({"soundtrack", "ost"})
 
@@ -31,12 +34,31 @@ _PLAIN = frozenset(
 _MARKERS = (
     _RADIO | _EXTENDED | _REMIX | _OTHER_RECORDING | _PLAIN - {"re", "the", "vocal"}
 )
+_REMASTER = frozenset({"remaster", "remastered"})
+# The minute and a half of a song that opens an anime.
+_EXCERPT = re.compile(
+    r"\b(?:tv|anime)[ -]?(?:size|edit|ver|version|cut|mix)\b"
+    r"|(?:tv|テレビ|アニメ)\s*(?:サイズ|ver|バージョン)",
+    re.I,
+)
+# Made by others: karaoke, music boxes and covers sold under the name of the original.
+_IMITATION = re.compile(
+    r"原曲歌手|\b(?:originally|as) performed by\b|\bin the style of\b|"
+    r"\bmade famous by\b|[(\[【][^)\]】]*(?:カラオケ|オルゴール)",
+    re.I,
+)
+_IMITATION_ALBUM = re.compile(r"カラオケ|オルゴール")
 _YEAR = re.compile(r"(?:19|20)\d\d")
 _DERIVED_ALBUM = re.compile(
     r"\b(?:remix(?:es|ed)?|mixes|rework\w*|re-?recorded|karaoke|tribute|covers|"
     r"sped up)\b",
     re.I,
 )
+
+
+def _plain(text: str) -> str:
+    """Text with the usual letters and brackets, instead of the full-width ones."""
+    return unicodedata.normalize("NFKC", text)
 
 
 def _parts(title: str) -> list[tuple[re.Match, list[str]]]:
@@ -46,7 +68,7 @@ def _parts(title: str) -> list[tuple[re.Match, list[str]]]:
         part = words(match[1] or match[2] or "")
         if not part or part[0] in _ORIGIN or _SOUNDTRACK.intersection(part):
             continue
-        if _MARKERS.intersection(part):
+        if _MARKERS.intersection(part) or _EXCERPT.search(_plain(match[0])):
             found.append((match, part))
     return found
 
@@ -67,16 +89,34 @@ def _version_words(title: str) -> set[str]:
     return {word for _, part in _parts(title) for word in part}
 
 
+def is_imitation(title: str, album: str = "") -> bool:
+    """Whether it is a karaoke version, or a copy made by someone else."""
+    title, album = _plain(title), _plain(album)
+    return bool(
+        _IMITATION.search(title)
+        or _IMITATION.search(album)
+        or _IMITATION_ALBUM.search(album)
+        or "karaoke" in _version_words(title) | _version_words(album)
+    )
+
+
 def version_rank(title: str, album: str = "") -> int:
     """How far a version is from the original.
 
-    0: the original, or its radio edit, 1: extended, 2: remix, 3: another recording.
+    0: the original, or its radio edit, 1: extended, 2: remix, 3: another recording,
+    4: an excerpt.
     """
-    names = _version_words(title)
+    parts = _parts(title)
+    names = {word for _, part in parts for word in part}
     by_someone = any(
-        w not in _MARKERS | _PLAIN and not _YEAR.fullmatch(w) for w in names
+        w not in _MARKERS | _PLAIN and not _YEAR.fullmatch(w)
+        for _, part in parts
+        if not _REMASTER.intersection(part)  # "2015 Paisley Park Remaster"
+        for w in part
     )
-    if names & _OTHER_RECORDING:
+    if any(_EXCERPT.search(_plain(match[0])) for match, _ in parts):
+        return 4
+    if names & _OTHER_RECORDING or is_imitation(title, album):
         return 3
     if names & _REMIX or by_someone or _DERIVED_ALBUM.search(album):
         return 2
@@ -116,6 +156,14 @@ def preference(track: dict, asked: str = "") -> tuple[float, float]:
     if not is_long(track):
         popularity *= SHORT_BONUS
     return distance, -popularity
+
+
+def is_other_version(track: dict, asked: str) -> bool:
+    """Whether it is neither the usual version of a song, nor the one asked for."""
+    title, album = track["title"], (track.get("album") or {}).get("title") or ""
+    if version_rank(title, album) < 2:
+        return False
+    return not has_version(asked) or _distance(asked, title, album) >= 1
 
 
 def is_long(track: dict) -> bool:

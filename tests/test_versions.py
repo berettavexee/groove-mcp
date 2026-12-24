@@ -4,6 +4,8 @@ import pytest
 
 from groove_mcp.versions import (
     has_version,
+    is_imitation,
+    is_other_version,
     is_unofficial_edit,
     preference,
     version_rank,
@@ -29,7 +31,13 @@ from groove_mcp.versions import (
         ("Toca's Miracle (2008 Inpetto Radio Mix)", "Toca's Miracle", 2),
         ("Dreamer (Remix)", "Dreamer", 2),
         ("If You Wanna Party", "If You Wanna Party (Rework 2K17)", 2),
+        ("Purple Rain (2015 Paisley Park Remaster)", "Purple Rain", 0),
         ("Dreamer (Re-Recorded / Remastered)", "Dreamer", 3),
+        ("月光花 (原曲歌手:Janne Da Arc)", "月光花", 3),
+        ("the WORLD (TV Size)", "DEATH NOTE Original Soundtrack", 4),
+        ("Red Swan - TV Edit -", "Red Swan", 4),
+        ("紅蓮華（TVサイズ）", "紅蓮華", 4),
+        ("Song (TV on the Radio Remix)", "Song", 2),
         ("Hung Up (Live)", "Confessions Tour", 3),
     ],
 )
@@ -112,3 +120,40 @@ def test_a_version_that_is_missing(asked, expected):
     ]
 
     assert min(versions, key=lambda v: preference(v, asked))["title"] == expected
+
+
+@pytest.mark.parametrize(
+    ("title", "album", "expected"),
+    [
+        ("Journey through the Decade -5Key(原曲歌手: Gackt)", "Decade", True),
+        ("月光花", "月光花(ガイド無しカラオケ)", True),
+        ("月光花", "オルゴール J-POP HIT VOL-576", True),
+        ("ピンクスパイダー （オルゴール）", "Hide", True),
+        ("ROCKET DIVE Originally Performed By hide", "Hide", True),
+        ("rocket dive (In the Style of Hide)", "rocket dive", True),
+        ("The Boxer (as made famous by Simon & Garfunkel)", "Hits", True),
+        ("The Killing Moon (Karaoke Version)", "Hits", True),
+        ("Rocket Dive", "Ja,Zoo", False),
+        ("Karaoke", "Thank Me Later", False),
+        ("オルゴール", "Album", False),  # the song itself may be named so
+    ],
+)
+def test_is_imitation(title, album, expected):
+    assert is_imitation(title, album) is expected
+
+
+def test_is_other_version():
+    remix = version("Song (Someone Remix)", 4, 1)
+
+    assert is_other_version(remix, "Song")
+    assert not is_other_version(remix, "Song (Someone Remix)")
+    assert is_other_version(remix, "Song (Live)")
+    assert not is_other_version(version("Song (Extended Mix)", 4, 1), "Song")
+
+
+def test_the_full_song_is_preferred_to_its_excerpt():
+    versions = [version("Song (TV Size)", 1.5, 999), version("Song", 4, 100)]
+
+    assert min(versions, key=preference)["title"] == "Song"
+    asked = min(versions, key=lambda v: preference(v, "Song (TV Size)"))
+    assert asked["title"] == "Song (TV Size)"

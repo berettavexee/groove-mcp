@@ -22,16 +22,24 @@ from . import (
 )
 from .config import settings
 from .errors import GrooveError, NotFoundError
-from .matching import name_similarity, resembles, similarity, track_score
+from .matching import (
+    is_led_by,
+    name_similarity,
+    resembles,
+    similarity,
+    track_score,
+)
 from .musicbrainz import credit_name
 from .output import prune
-from .versions import preference, without_version
+from .versions import is_imitation, is_other_version, preference, without_version
 
 T = TypeVar("T")
 
 MIN_SCORE = 0.6
 CANDIDATES = 15
 TRACK_CANDIDATES = 30  # some hits have dozens of versions
+# "Bob Marley" has a page with 500 times fewer fans than "Bob Marley & The Wailers".
+BAND_FANS = 100
 MAX_BIOGRAPHY = 1500  # characters
 
 
@@ -75,8 +83,14 @@ def _suggest(found: list[dict], title: str, artist: str | None) -> list[str]:
     return [
         f"{i['title']} by {i['artist']['name']}"
         for i in found
-        if resembles(title, i["title"])
-        or (artist and resembles(artist, i["artist"]["name"]))
+        if (
+            resembles(title, i["title"])
+            or (artist and resembles(artist, i["artist"]["name"]))
+        )
+        and (
+            is_imitation(title)
+            or not is_imitation(i["title"], (i.get("album") or {}).get("title") or "")
+        )
     ]
 
 
@@ -97,17 +111,25 @@ def _choose_track(tracks: list[dict], title: str, artist: str | None) -> dict | 
 
     song = without_version(title)
 
+    def by_band(track: dict) -> bool:
+        return bool(artist and is_led_by(artist, track["artist"]["name"]))
+
     def score(track: dict) -> float:
-        by = name_similarity(artist, track["artist"]["name"]) if artist else 1
+        by = 1.0
+        if artist and not by_band(track):
+            by = name_similarity(artist, track["artist"]["name"])
         return min(similarity(song, without_version(track["title"])), by)
+
+    def rank(track: dict) -> tuple:
+        distance, unpopularity = preference(track, title)
+        if by_band(track):  # the exact name is safer, unless hardly anyone plays it
+            unpopularity /= 2
+        return track.get("readable") is False, distance, unpopularity
 
     best = max(map(score, tracks), default=0)
     if best < MIN_SCORE:
         return None
-    return min(
-        (t for t in tracks if score(t) > best - 0.01),
-        key=lambda t: (t.get("readable") is False, preference(t, title)),
-    )
+    return min((t for t in tracks if score(t) > best - 0.01), key=rank)
 
 
 async def search_deezer_track(title: str, artist: str | None) -> dict:
@@ -115,13 +137,16 @@ async def search_deezer_track(title: str, artist: str | None) -> dict:
     queries = [f"{artist} {title}" if artist else title]
     if artist:
         queries.insert(0, f"artist:{_quote(artist)} track:{_quote(title)}")
-    suggestions = []
+    tracks: list[dict] = []
+    found = None
     for query in queries:
-        data = await deezer.search_data(query, "track", TRACK_CANDIDATES)
-        suggestions += _suggest(data["data"], title, artist)
-        if found := _choose_track(data["data"], title, artist):
-            return found
-    raise NotFoundError("No matching Deezer track", suggestions)
+        tracks += (await deezer.search_data(query, "track", TRACK_CANDIDATES))["data"]
+        found = _choose_track(tracks, title, artist)
+        if found and not is_other_version(found, title):
+            break  # else, the next search may know the original
+    if found is None:
+        raise NotFoundError("No matching Deezer track", _suggest(tracks, title, artist))
+    return found
 
 
 async def _find_deezer_track(title: str, artist: str | None) -> dict:
@@ -400,7 +425,11 @@ async def lookup_album(
 # --- Artists ---
 
 
-async def find_deezer_artist(name: str) -> dict:
+async def find_deezer_artist(name: str, *, or_band: bool = False) -> dict:
+    """The artist with this name on Deezer.
+
+    With `or_band`, it may be the band of this artist, when most of the songs are there.
+    """
     data = await deezer.search_data(name, "artist", CANDIDATES)
     # Homonyms are common: among equally good names, take the most followed.
     found = max(
@@ -411,6 +440,12 @@ async def find_deezer_artist(name: str) -> dict:
         ),
         default=None,
     )
+    if or_band:
+        bands = (a for a in data["data"] if is_led_by(name, a["name"]))
+        band = max(bands, key=lambda a: a.get("nb_fan") or 0, default=None)
+        fans = (found.get("nb_fan") or 0) if found else 0
+        if band and (not found or (band.get("nb_fan") or 0) > BAND_FANS * fans):
+            found = band
     if found is None:
         names = [a["name"] for a in data["data"]]
         raise NotFoundError(

@@ -3,6 +3,7 @@
 import pytest
 
 from groove_mcp.matching import (
+    is_led_by,
     is_named,
     main_title,
     name_similarity,
@@ -116,3 +117,24 @@ def test_simpler_name():
     assert simpler_name("muzica de nuntă") == "nunta"
     assert simpler_name("thrash metal") == ""
     assert simpler_name("music") == ""
+
+
+@pytest.mark.parametrize(
+    ("name", "band", "expected"),
+    [
+        ("hide", "hide with Spread Beaver", True),
+        ("Bob Marley", "Bob Marley & The Wailers", True),
+        ("Florence", "Florence + The Machine", True),
+        ("Joan Jett", "Joan Jett and the Blackhearts", True),
+        ("Beyonce", "Beyoncé & Friends", True),
+        ("hide", "hide", False),
+        ("hide", "Hideyuki Hashimoto", False),
+        ("Earth", "Earth, Wind & Fire", False),
+        ("Queen", "Queens of the Stone Age", False),
+        ("Queen", "Queen Omega", False),
+        ("Wailers", "Bob Marley & The Wailers", False),
+        ("", "& Friends", False),
+    ],
+)
+def test_is_led_by(name, band, expected):
+    assert is_led_by(name, band) is expected
