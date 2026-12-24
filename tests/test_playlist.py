@@ -11,6 +11,7 @@ from groove_mcp.config import settings
 from groove_mcp.errors import NotFoundError, UpstreamUnavailableError
 
 DEEZER = "https://api.deezer.com"
+MB = "https://musicbrainz.org/ws/2/recording"
 NAMES = {1: "Alpha", 2: "Bravo", 3: "Charlie", 4: "Delta"}
 
 
@@ -26,6 +27,23 @@ def track(artist_id, number, title=None, duration=240, **extra):
     }
 
 
+def isrc(track_id):
+    return f"FRZ0320{track_id:05}"  # assigned in 2020
+
+
+def details(track_id, year=2020):
+    return {"id": track_id, "isrc": isrc(track_id), "release_date": f"{year}-01-01"}
+
+
+def mb_answer(years):
+    """MusicBrainz recordings, from years by track ID."""
+    return {"count": len(years), "offset": 0, "recordings": [
+        {"id": "x", "title": "x", "isrcs": [isrc(i), "USAAA9900001"],
+         "first-release-date": f"{year}-05-01"}
+        for i, year in years.items()
+    ]}  # fmt: skip
+
+
 @pytest.fixture
 def catalog(api):
     """Four artists with 20 tracks each; the first one is similar to the others."""
@@ -33,11 +51,10 @@ def catalog(api):
     api.add(f"{DEEZER}/search/artist", {"data": artists})
     api.add(f"{DEEZER}/artist/1/related", {"data": artists[1:]})
     for i in NAMES:
+        api.add(f"{DEEZER}/artist/{i}/albums", {"data": []})
         api.add(f"{DEEZER}/artist/{i}/top", {"data": [track(i, n) for n in range(20)]})
         for n in range(20):
-            api.add(
-                f"{DEEZER}/track/{i * 1000 + n}", {"id": n, "isrc": f"FR{i:03}{n:07}"}
-            )
+            api.add(f"{DEEZER}/track/{i * 1000 + n}", details(i * 1000 + n))
     return api
 
 
@@ -46,7 +63,7 @@ def artists_of(result):
 
 
 async def test_similar_artists_are_added_and_alternate(catalog):
-    result = await playlist.build(["alpha"], 120)
+    result = await playlist.build(artists=["alpha"], duration_minutes=120)
 
     assert result["track_count"] == 30
     assert result["duration"] == "2:00:00"
@@ -60,7 +77,10 @@ async def test_similar_artists_are_added_and_alternate(catalog):
 
 async def test_the_list_of_artists_can_be_final(catalog):
     result = await playlist.build(
-        ["Alpha", "Bravo", "Charlie"], 64, similar=0, favorites=["charlie"]
+        artists=["Alpha", "Bravo", "Charlie"],
+        duration_minutes=64,
+        similar=0,
+        favorites=["charlie"],
     )
 
     assert result["tracks_per_artist"] == {"Charlie": 8, "Alpha": 4, "Bravo": 4}
@@ -68,11 +88,13 @@ async def test_the_list_of_artists_can_be_final(catalog):
 
 
 async def test_excluded_artists(catalog):
-    result = await playlist.build(["Alpha", "Bravo"], 60, exclude=["BRAVO", "Delta"])
+    result = await playlist.build(
+        artists=["Alpha", "Bravo"], duration_minutes=60, exclude=["BRAVO", "Delta"]
+    )
 
     assert set(artists_of(result)) == {"Alpha", "Charlie"}
     with pytest.raises(ValueError, match="excluded"):
-        await playlist.build(["Alpha"], exclude=["alpha"])
+        await playlist.build(artists=["Alpha"], exclude=["alpha"])
 
 
 async def test_unwanted_tracks_are_skipped(api):
@@ -89,9 +111,13 @@ async def test_unwanted_tracks_are_skipped(api):
         track(1, 9, "Guest", artist={"id": 2, "name": "Bravo"}),
         track(1, 10, "Live Forever"),
         track(1, 11, "Classic (Album Version)"),
+        track(1, 12, "Santa Claus Is Coming to Town"),
+        track(1, 13, "Snow", album={"id": 3, "title": "Alpha Christmas"}),
     ]})  # fmt: skip
 
-    result = await playlist.build(["Alpha"], 60, similar=0, save=False)
+    result = await playlist.build(
+        artists=["Alpha"], duration_minutes=60, similar=0, save=False
+    )
 
     assert result["tracks"] == [
         "Alpha - Hit (2026 Ver) (4:00)",
@@ -113,7 +139,9 @@ async def test_the_duration_is_as_close_as_possible():
 
 
 async def test_the_file_can_be_imported(catalog):
-    result = await playlist.build(["Alpha"], 20, name="Été / J-Rock")
+    result = await playlist.build(
+        artists=["Alpha"], duration_minutes=20, name="Été / J-Rock"
+    )
 
     path = Path(result["file"])
     assert path.parent == Path(settings.playlist_dir)
@@ -124,7 +152,7 @@ async def test_the_file_can_be_imported(catalog):
         "title": "Song 0",
         "artist": "Alpha",
         "album": "Album",
-        "isrc": "FR0010000000",
+        "isrc": "FRZ032001000",
         "duration": "4:00",
         "deezer_url": "https://www.deezer.com/track/1000",
     }
@@ -132,7 +160,7 @@ async def test_the_file_can_be_imported(catalog):
 
 @pytest.mark.parametrize("name", ["../../evil", "/etc/evil", "..", ".hidden", "\0"])
 async def test_the_file_stays_in_its_folder(catalog, name):
-    result = await playlist.build(["Alpha"], 10, name=name)
+    result = await playlist.build(artists=["Alpha"], duration_minutes=10, name=name)
 
     path = Path(result["file"])
     assert path.parent == Path(settings.playlist_dir)
@@ -140,9 +168,11 @@ async def test_the_file_stays_in_its_folder(catalog, name):
 
 
 async def test_an_existing_file_is_kept(catalog):
-    first = await playlist.build(["Alpha"], 10, name="Mix")
+    first = await playlist.build(artists=["Alpha"], duration_minutes=10, name="Mix")
     before = Path(first["file"]).read_bytes()
-    second = await playlist.build(["Bravo"], 20, name="Mix", similar=0)
+    second = await playlist.build(
+        artists=["Bravo"], duration_minutes=20, name="Mix", similar=0
+    )
 
     assert Path(second["file"]).name == "Mix (2).csv"
     assert Path(first["file"]).read_bytes() == before
@@ -154,22 +184,26 @@ async def test_a_failed_write_does_not_lose_the_playlist(
     (tmp_path / "file").write_text("")
     monkeypatch.setattr(settings, "playlist_dir", str(tmp_path / "file"))
 
-    result = await playlist.build(["Alpha"], 10)
+    result = await playlist.build(artists=["Alpha"], duration_minutes=10)
 
     assert result["tracks"]
     assert "could not be written" in result["notes"][0]
 
 
 async def test_unknown_artists_are_reported(catalog):
-    result = await playlist.build(["Alpha", "Brav"], 20, similar=0)
-    unknown = await playlist.build(["Alpha", "Zzz"], 20, similar=0)
+    result = await playlist.build(
+        artists=["Alpha", "Brav"], duration_minutes=20, similar=0
+    )
+    unknown = await playlist.build(
+        artists=["Alpha", "Zzz"], duration_minutes=20, similar=0
+    )
 
     assert "Bravo" in result["tracks_per_artist"]  # close enough
     assert unknown["not_found"] == [{"name": "Zzz"}]
     with pytest.raises(NotFoundError, match="Zzz"):
-        await playlist.build(["Zzz"])
+        await playlist.build(artists=["Zzz"])
     with pytest.raises(ValueError, match="at least one"):
-        await playlist.build([" "])
+        await playlist.build(artists=[" "])
 
 
 async def test_partial_failures_are_tolerated(api):
@@ -180,12 +214,214 @@ async def test_partial_failures_are_tolerated(api):
     api.add(f"{DEEZER}/artist/2/top", status=503)
     api.add("*", status=503)  # details of the tracks, hence the ISRCs
 
-    result = await playlist.build(["Alpha", "Bravo"], 10, similar=0)
+    result = await playlist.build(
+        artists=["Alpha", "Bravo"], duration_minutes=10, similar=0
+    )
 
     assert result["tracks_per_artist"] == {"Alpha": 2}
     assert ",Album,,4:00," in Path(result["file"]).read_text()
     with pytest.raises(UpstreamUnavailableError):
-        await playlist.build(["Bravo"], 10, similar=0)
+        await playlist.build(artists=["Bravo"], duration_minutes=10, similar=0)
+
+
+# --- Tracks asked for by name ---
+
+
+@pytest.fixture
+def songs(api):
+    api.add(f"{DEEZER}/search/track", {"data": [
+        track(1, 1, "First", isrc=isrc(1001)),
+        track(2, 1, "Second", isrc=isrc(2001)),
+        track(3, 1, "Third", isrc=isrc(3001), readable=False),
+        track(4, 1, "Fourth", isrc=isrc(4001), readable=False),
+        track(4, 2, "Fourth", isrc=isrc(4002)),
+    ]})  # fmt: skip
+    return api
+
+
+async def test_tracks_keep_their_order(songs):
+    result = await playlist.build(
+        tracks=["Bravo – Second", "alpha - first", "Fourth", "Bravo - Second"]
+    )
+
+    assert result["tracks"] == [
+        "Bravo - Second (4:00)",
+        "Alpha - First (4:00)",
+        "Delta - Fourth (4:00)",
+    ]
+    rows = list(csv.DictReader(Path(result["file"]).open(encoding="utf-8")))
+    # The version that can be played is preferred.
+    assert [r["isrc"] for r in rows] == [isrc(2001), isrc(1001), isrc(4002)]
+    assert set(songs.urls()) == {f"{DEEZER}/search/track"}  # nothing superfluous
+
+
+async def test_tracks_that_cannot_be_added_are_reported(songs):
+    result = await playlist.build(
+        tracks=["Alpha - First", "Alpha - Nothing Alike", "Charlie - Third"]
+    )
+
+    assert result["track_count"] == 1
+    assert result["not_found"] == [
+        {"name": "Alpha - Nothing Alike", "did_you_mean": ["First by Alpha"]},
+        {
+            "name": "Charlie - Third",
+            "error": "Not available on Deezer in this country",
+        },
+    ]
+    with pytest.raises(NotFoundError, match="Did you mean: First by Alpha"):
+        await playlist.build(tracks=["Alpha - Nothing Alike"])
+
+
+async def test_artists_complete_the_tracks(catalog):
+    catalog.add(
+        f"{DEEZER}/search/track",
+        {
+            "data": [
+                track(1, 0, isrc=isrc(1000)),
+                track(2, 50, "Rarity", isrc=isrc(2050)),
+            ]
+        },
+    )
+
+    result = await playlist.build(
+        tracks=["Bravo - Rarity", "Alpha - Song 0"],
+        artists=["Alpha"],
+        similar=0,
+        duration_minutes=20,
+    )
+
+    assert result["tracks"] == [
+        "Bravo - Rarity (4:00)",
+        "Alpha - Song 0 (4:00)",
+        "Alpha - Song 1 (4:00)",
+        "Alpha - Song 2 (4:00)",
+        "Alpha - Song 3 (4:00)",
+    ]
+
+
+async def test_invalid_requests(api):
+    with pytest.raises(ValueError, match="at least one"):
+        await playlist.build()
+    with pytest.raises(ValueError, match="at most 200"):
+        await playlist.build(tracks=[f"A - {n}" for n in range(201)])
+    with pytest.raises(ValueError, match="later"):
+        await playlist.build(artists=["Alpha"], since=2020, until=2010)
+    api.assert_not_called()
+
+
+# --- Period ---
+
+
+async def test_tracks_out_of_the_period_are_replaced(catalog):
+    old = dict.fromkeys(range(1000, 1015), 1985)  # reissued in 2020 on Deezer
+    catalog.add(MB, mb_answer(old))
+
+    result = await playlist.build(
+        artists=["Alpha"], similar=0, duration_minutes=16, since=2006
+    )
+
+    assert result["tracks"] == [f"Alpha - Song {n} (4:00, 2020)" for n in range(15, 19)]
+    assert "outside_period" not in result
+
+
+async def test_old_albums_are_skipped_without_dating_their_tracks(api):
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Alpha"}]})
+    api.add(f"{DEEZER}/artist/1/top", {"data": [
+        *(track(1, n, album={"id": 7, "title": "Old"}) for n in range(40)),
+        track(1, 41, album={"id": 8, "title": "New"}),
+    ]})  # fmt: skip
+    api.add(f"{DEEZER}/artist/1/albums", {"data": [
+        {"id": 7, "release_date": "1985-01-01"},
+        {"id": 8, "release_date": "2021-01-01"},
+    ]})  # fmt: skip
+    api.add(f"{DEEZER}/track/1041", details(1041))
+    api.add(MB, mb_answer({1041: 2020}))
+
+    result = await playlist.build(artists=["Alpha"], similar=0, since=2006)
+
+    assert result["tracks"] == ["Alpha - Song 41 (4:00, 2020)"]
+    assert len(api.requests) == 5
+
+
+async def test_the_original_date_wins(songs):
+    songs.add(f"{DEEZER}/track/1001", details(1001, 2020))
+    songs.add(f"{DEEZER}/track/2001", details(2001, 2024))
+    songs.add(MB, mb_answer({1001: 1980, 2001: 2024}))
+
+    result = await playlist.build(
+        tracks=["Alpha - First", "Bravo - Second"], since=2006
+    )
+
+    # Tracks asked for by name are kept, and it is up to the assistant to decide.
+    assert result["tracks"] == [
+        "Alpha - First (4:00, 1980)",
+        "Bravo - Second (4:00, 2024)",
+    ]
+    assert result["outside_period"] == ["Alpha - First (4:00, 1980)"]
+
+
+async def test_each_track_is_dated_only_once(songs):
+    songs.add(f"{DEEZER}/track/1001", details(1001))
+    songs.add(f"{DEEZER}/track/2001", details(2001))
+    songs.add(MB, mb_answer({1001: 1980}))
+
+    await playlist.build(tracks=["Alpha - First"], since=2006)
+    await playlist.build(tracks=["Alpha - First", "Bravo - Second"], since=2006)
+    await playlist.build(tracks=["Bravo - Second", "Alpha - First"], until=2006)
+
+    queries = [r.url.params["query"] for r in songs.requests if MB in str(r.url)]
+    # Tracks that MusicBrainz does not know are remembered too.
+    assert queries == [f"isrc:({isrc(1001)})", f"isrc:({isrc(2001)})"]
+
+
+async def test_musicbrainz_down(songs):
+    songs.add(f"{DEEZER}/track/1001", details(1001, 2022))
+    songs.add(MB, status=503)
+
+    result = await playlist.build(tracks=["Alpha - First"], since=2006)
+
+    assert result["tracks"] == ["Alpha - First (4:00, 2020)"]  # from the ISRC
+    assert "MusicBrainz is unavailable" in result["notes"][0]
+
+
+async def test_dating_has_a_time_limit(catalog, monkeypatch):
+    monkeypatch.setattr(playlist, "DATING_SECONDS", -1)
+    catalog.add(MB, mb_answer(dict.fromkeys(range(1000, 1002), 1985)))
+
+    result = await playlist.build(
+        artists=["Alpha"], similar=0, duration_minutes=16, since=2000, save=False
+    )
+
+    assert "ask again" in result["notes"][0]
+    assert result["track_count"] == 2
+
+
+@pytest.mark.parametrize(
+    ("deezer_year", "known", "code", "expected"),
+    [
+        (2003, 1980, "USMO18000034", 1980),  # reissue
+        (2020, None, "GBAHT1901299", 2020),  # ISRC of the previous year
+        (2021, None, "USQX91700278", 2017),  # reissue unknown to MusicBrainz
+        (None, None, "USQX91700278", 2017),
+        (2021, None, "", 2021),
+        (None, None, "", None),
+    ],
+)
+def test_original_year(deezer_year, known, code, expected):
+    assert playlist._original_year(deezer_year, known, code) == expected
+
+
+@pytest.mark.parametrize(
+    ("code", "year"),
+    [
+        ("GBDUW0000053", 2000),
+        ("USMO18000034", 1980),
+        ("QT66P2624992", 2026),
+        ("", None),
+    ],
+)
+def test_isrc_year(code, year):
+    assert playlist._isrc_year(code) == year
 
 
 def test_music_folder(monkeypatch, tmp_path):

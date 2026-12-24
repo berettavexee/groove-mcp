@@ -194,7 +194,10 @@ class ApiClient:
             try:
                 data = resp.json()
             except ValueError:
-                raise GrooveError(f"{self.label} returned invalid JSON") from None
+                # Usually cut short or replaced by an error page, under heavy load.
+                raise UpstreamUnavailableError(
+                    f"{self.label} returned invalid JSON"
+                ) from None
         if check:
             check(data)
         return data

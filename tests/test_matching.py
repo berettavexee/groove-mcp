@@ -2,7 +2,13 @@
 
 import pytest
 
-from groove_mcp.matching import normalize, resembles, similarity, track_score
+from groove_mcp.matching import (
+    name_similarity,
+    normalize,
+    resembles,
+    similarity,
+    track_score,
+)
 
 
 @pytest.mark.parametrize(
@@ -56,3 +62,13 @@ def test_right_title_by_the_wrong_artist_is_a_miss():
 )
 def test_resembles(asked, found, expected):
     assert resembles(asked, found) is expected
+
+
+def test_names_with_a_second_name():
+    found = "Olly Alexander (Years & Years)"
+
+    assert name_similarity("Years & Years", found) == 1
+    assert name_similarity("Olly Alexander", found) == 1
+    assert name_similarity("Someone Else", found) < 0.6
+    assert name_similarity("x", None) == 0
+    assert track_score("King", "Years & Years", "King", found) == 1

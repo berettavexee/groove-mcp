@@ -6,10 +6,12 @@ API docs: https://musicbrainz.org/doc/MusicBrainz_API
 """
 
 import re
+from collections.abc import Iterable
 
 from pydantic import BaseModel, ConfigDict
 
 from . import __version__
+from .cache import cached_items
 from .http import ApiClient
 
 MUSICBRAINZ_API_BASE = "https://musicbrainz.org/ws/2"
@@ -25,6 +27,8 @@ _api = ApiClient(
 
 _MBID_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _ISRC_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
+
+ISRCS_PER_SEARCH = 50
 
 RECORDING_INC = (
     "artist-credits",
@@ -341,6 +345,44 @@ async def search_recordings(
         count=data["count"],
         offset=data["offset"],
         recordings=[_recording(r) for r in data.get("recordings", [])],
+    )
+
+
+def _years_by_isrc(data: dict) -> dict[str, int]:
+    years: dict[str, int] = {}
+    for recording in data["recordings"]:
+        year = (recording.get("first-release-date") or "")[:4]
+        for isrc in recording.get("isrcs") or [] if year.isdecimal() else []:
+            years[isrc] = min(int(year), years.get(isrc, 9999))
+    return years
+
+
+async def _fetch_release_years(isrcs: list[str]) -> dict[str, int | None]:
+    years: dict[str, int | None] = dict.fromkeys(isrcs)
+    for start in range(0, len(isrcs), ISRCS_PER_SEARCH):
+        batch = " OR ".join(isrcs[start : start + ISRCS_PER_SEARCH])
+        data = await _api.get(
+            "/recording",
+            {"fmt": "json", "query": f"isrc:({batch})", "limit": 100},
+            cache=False,  # megabytes, of which only the years are kept
+        )
+        # A recording may have other ISRCs than those requested.
+        years |= {k: v for k, v in _years_by_isrc(data).items() if k in years}
+    return years
+
+
+async def get_release_years(isrcs: Iterable[str]) -> tuple[dict[str, int | None], bool]:
+    """Year of the first release of many tracks, with a request for every 50.
+
+    Returns the years by ISRC (None when unknown), and whether MusicBrainz answered.
+    """
+    return await cached_items(
+        "musicbrainz",
+        "/release-year",
+        sorted({isrc for isrc in isrcs if _ISRC_RE.fullmatch(isrc)}),
+        _fetch_release_years,
+        # The past does not change, but MusicBrainz still has gaps to fill.
+        ttl=lambda year: 90 * 86400 if year else 7 * 86400,
     )
 
 

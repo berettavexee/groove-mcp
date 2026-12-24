@@ -6,7 +6,6 @@ Every endpoint requires a (free) access token.
 API docs: https://docs.genius.com/
 """
 
-import re
 from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
@@ -14,7 +13,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 from .config import settings
 from .errors import ConfigurationError, GrooveError, NotFoundError
 from .http import ApiClient
-from .matching import similarity
+from .matching import name_similarity
 
 GENIUS_API_BASE = "https://api.genius.com"
 MAX_RELATED_SONGS = 10
@@ -209,8 +208,7 @@ async def find_artist(names: list[str]) -> GeniusArtist:
     for song in await search_songs(names[0]):
         if not (artist := song.primary_artist):
             continue
-        found = [artist.name, *re.findall(r"\(([^)]+)\)", artist.name)]
-        if any(similarity(a, b) >= 0.9 for a in names for b in found):
+        if max(name_similarity(name, artist.name) for name in names) >= 0.9:
             return await get_artist(artist.id)
     raise NotFoundError(f"No Genius artist named {names[0]!r}")
 

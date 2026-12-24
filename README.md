@@ -19,16 +19,24 @@ returns a single record with the IDs needed by the other tools:
   label, genres, tracklist, cover, Wikipedia summary, links
 - `music_artist_lookup` — By name: biography, origin, genres, studio albums, top
   tracks, similar artists, links
-- `music_playlist_build` — From artist names: a playlist of the duration you want,
-  extended to similar artists, saved as a CSV file
+- `music_playlist_build` — From songs or artist names: a playlist saved as a CSV file
 
 When a name is not found, the closest ones are suggested.
 `sources` tells what each catalog answered: when one is down, the others still count.
 
 ### Playlists
-`music_playlist_build` chooses among the popular tracks of each artist, without live
-versions, duplicates or unavailable tracks, and alternates artists. Dozens of requests
-are made, but the assistant only receives the result.
+`music_playlist_build` makes dozens of requests, but the assistant only receives the
+result. It works in two ways, which can be combined:
+
+- **By songs** (`tracks`), for a theme or a mood: the assistant chooses the songs, and
+  the tool finds each one, checks that it is available, and keeps the order.
+- **By artists** (`artists`), for a style: the tool picks popular tracks up to the
+  duration you want, without live versions or duplicates, alternates artists, and can
+  add similar ones.
+
+`since` and `until` restrict the period, based on the **original** release: Deezer often
+gives the date of a reissue, so years come from MusicBrainz, 50 tracks per request.
+Songs asked for by name are never removed: those out of the period are listed.
 
 The CSV file has the ISRC of each track, and can be imported into a streaming account
 with services such as TuneMyMusic or Soundiiz. It is written to your music folder
@@ -62,6 +70,10 @@ Searches, lists and items without a date use the TTL of their service:
 
 Deezer always uses 1 hour, because ranks, fan counts, rights and availability change
 even for old releases. ListenBrainz "playing now" and recent listens are never cached.
+
+Data that never changes is cached for each track, whatever the request it came from:
+original release years for 90 days (7 days when MusicBrainz does not know them), ISRCs
+and Deezer dates for 30 days. A new playlist only asks for the tracks never seen before.
 
 Expired entries are kept for 90 days as a fallback: when an API is down, they are
 served with a warning.

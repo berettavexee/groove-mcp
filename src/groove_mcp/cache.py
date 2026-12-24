@@ -21,7 +21,7 @@ import json
 import logging
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
@@ -311,6 +311,74 @@ def collect_stale_notes() -> Iterator[list[str]]:
         _stale_notes.reset(token)
 
 
+def _read(
+    service: str, endpoint: str, params: dict | None = None
+) -> tuple[Any, float, float] | None:
+    """Entry of the cache, expired or not. A broken cache is an empty one."""
+    try:
+        return get_cache().lookup(service, endpoint, params)
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        logger.warning("Cache read failed: %s", exc)
+        return None
+
+
+def _write(
+    service: str, endpoint: str, value: Any, params: dict | None, ttl: int | None
+) -> None:
+    try:
+        get_cache().set(service, endpoint, value, params, ttl)
+    except (sqlite3.Error, OSError) as exc:
+        logger.warning("Cache write failed: %s", exc)
+
+
+async def cached_items(
+    service: str,
+    endpoint: str,
+    ids: Iterable[Any],
+    fetch_fn: Callable[[list[Any]], Awaitable[dict[Any, Any]]],
+    ttl: Callable[[Any], int],
+) -> tuple[dict[Any, Any], bool]:
+    """Get many items at once, each one having its own cache entry.
+
+    The same batch is hardly ever requested twice, but the same items are: only those
+    that were never seen are fetched. When the API is unavailable, expired entries are
+    used and the other items are left out.
+
+    Args:
+        service: Service name.
+        endpoint: Prefix of the cache entries, which only have to be unique.
+        ids: Identifiers of the items.
+        fetch_fn: Fetches some items. Those absent from its result are not cached.
+        ttl: Lifetime of a value, in seconds.
+
+    Returns:
+        The items by identifier, and whether the API answered.
+    """
+    items, expired, unknown = {}, {}, []
+    for item_id in dict.fromkeys(ids):
+        entry = (
+            _read(service, f"{endpoint}/{item_id}") if settings.cache_enabled else None
+        )
+        if entry is not None and time.time() <= entry[2]:
+            items[item_id] = entry[0]
+            continue
+        unknown.append(item_id)
+        if entry is not None:
+            expired[item_id] = entry[0]
+    if not unknown:
+        return items, True
+
+    try:
+        fetched = await fetch_fn(unknown)
+    except GrooveError as exc:
+        logger.warning("%s; %d items come from the cache", exc, len(expired))
+        return items | expired, False
+    if settings.cache_enabled:
+        for item_id, value in fetched.items():
+            _write(service, f"{endpoint}/{item_id}", value, None, ttl(value))
+    return items | expired | fetched, True
+
+
 async def cached_get(
     service: str,
     endpoint: str,
@@ -330,12 +398,7 @@ async def cached_get(
         fetch_fn: Async function to call on cache miss. Should return the data.
         ttl: Optional TTL override in seconds.
     """
-    entry = None
-    try:
-        entry = get_cache().lookup(service, endpoint, params)
-    except (sqlite3.Error, OSError, ValueError) as exc:
-        logger.warning("Cache read failed: %s", exc)
-
+    entry = _read(service, endpoint, params)
     if entry is not None and time.time() <= entry[2]:
         return entry[0]
 
@@ -352,8 +415,5 @@ async def cached_get(
             notes.append(note)
         return entry[0]
 
-    try:
-        get_cache().set(service, endpoint, result, params, ttl)
-    except (sqlite3.Error, OSError) as exc:
-        logger.warning("Cache write failed: %s", exc)
+    _write(service, endpoint, result, params, ttl)
     return result

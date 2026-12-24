@@ -35,6 +35,15 @@ def similarity(a: str | None, b: str | None) -> float:
     return 1.0 if a == b else SequenceMatcher(None, a, b).ratio()
 
 
+def name_similarity(asked: str | None, found: str | None) -> float:
+    """Similarity of artist names, knowing that some have a second one.
+
+    For example "Olly Alexander (Years & Years)" or "愛探眼影 (Aisagasu Eye Shadow)".
+    """
+    names = [found, *re.findall(r"[(\[](.+?)[)\]]", found or "")]
+    return max(similarity(asked, name) for name in names)
+
+
 def resembles(asked: str, found: str) -> bool:
     """Whether a name that does not match is still worth suggesting."""
     a, b = f" {normalize(asked)} ", f" {normalize(found)} "
@@ -50,7 +59,7 @@ def track_score(
     score = similarity(title, found_title)
     if artist:
         # The weakest side decides: a right title by someone else is a miss.
-        score = min(score, similarity(artist, found_artist))
+        score = min(score, name_similarity(artist, found_artist))
     wanted = {m.casefold() for m in _VERSION.findall(title)}
     found = {m.casefold() for m in _VERSION.findall(found_title)}
     return score - 0.05 * len(wanted ^ found)

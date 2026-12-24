@@ -22,7 +22,7 @@ from . import (
 )
 from .config import settings
 from .errors import GrooveError, NotFoundError
-from .matching import resembles, similarity, track_score
+from .matching import name_similarity, resembles, similarity, track_score
 from .musicbrainz import credit_name
 from .output import prune
 
@@ -90,7 +90,8 @@ def _positive(value: Any) -> Any:
 # --- Tracks ---
 
 
-async def _find_deezer_track(title: str, artist: str | None) -> dict:
+async def search_deezer_track(title: str, artist: str | None) -> dict:
+    """Best match for a track, as found in search results (ISRC included)."""
     queries = [f"{artist} {title}" if artist else title]
     if artist:
         queries.insert(0, f"artist:{_quote(artist)} track:{_quote(title)}")
@@ -100,11 +101,20 @@ async def _find_deezer_track(title: str, artist: str | None) -> dict:
         suggestions += _suggest(data["data"], title, artist)
         found = _best(
             data["data"],
-            lambda t: track_score(title, artist, t["title"], t["artist"]["name"]),
+            # Between equals, prefer a track that can be played.
+            lambda t: (
+                track_score(title, artist, t["title"], t["artist"]["name"])
+                - 0.01 * (t.get("readable") is False)
+            ),
         )
         if found:
-            return await deezer.get_track_data(found["id"])
+            return found
     raise NotFoundError("No matching Deezer track", suggestions)
+
+
+async def _find_deezer_track(title: str, artist: str | None) -> dict:
+    found = await search_deezer_track(title, artist)
+    return await deezer.get_track_data(found["id"])
 
 
 async def _find_recording(
@@ -382,8 +392,11 @@ async def find_deezer_artist(name: str) -> dict:
     data = await deezer.search_data(name, "artist", CANDIDATES)
     # Homonyms are common: among equally good names, take the most followed.
     found = max(
-        (a for a in data["data"] if similarity(name, a["name"]) >= 0.8),
-        key=lambda a: (round(similarity(name, a["name"]), 2), a.get("nb_fan") or 0),
+        (a for a in data["data"] if name_similarity(name, a["name"]) >= 0.8),
+        key=lambda a: (
+            round(name_similarity(name, a["name"]), 2),
+            a.get("nb_fan") or 0,
+        ),
         default=None,
     )
     if found is None:

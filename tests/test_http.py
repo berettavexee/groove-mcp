@@ -181,3 +181,11 @@ async def test_user_agent(api, client, monkeypatch):
 
     agents = [r.headers["User-Agent"] for r in api.requests]
     assert agents == ["music-metadata-mcp/1.0", "custom/1.0"]
+
+
+async def test_a_truncated_answer_is_requested_again(api, client):
+    api.add(URL, content=b'{"id": 1, "na')
+    api.add(URL, {"id": 1})
+
+    assert await client.get("/item") == {"id": 1}
+    assert len(api.requests) == 2

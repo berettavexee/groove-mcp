@@ -9,10 +9,13 @@ from groove_mcp.cache import (
     STALE_RETENTION,
     Cache,
     cached_get,
+    cached_items,
     compute_adaptive_ttl,
     extract_release_date,
+    get_cache,
 )
 from groove_mcp.config import settings
+from groove_mcp.errors import UpstreamUnavailableError
 
 
 @pytest.fixture
@@ -315,3 +318,31 @@ async def test_an_unusable_cache_does_not_prevent_answers(tmp_path, monkeypatch)
         return {"a": 1}
 
     assert await cached_get("deezer", "/x", None, fetch) == {"a": 1}
+
+
+async def test_items_are_cached_one_by_one():
+    calls = []
+
+    async def fetch(ids):
+        calls.append(ids)
+        return {i: i * 10 if i != 3 else None for i in ids if i != 4}
+
+    async def get(*ids):
+        return await cached_items("test", "/x", ids, fetch, ttl=lambda _: 60)
+
+    assert await get(1, 2) == ({1: 10, 2: 20}, True)
+    assert await get(2, 3, 3, 4) == ({2: 20, 3: None}, True)
+    assert await get(4, 3, 1) == ({1: 10, 3: None}, True)
+    assert calls == [[1, 2], [3, 4], [4]]  # absent from the answer: asked again
+
+
+async def test_expired_items_help_when_the_api_is_down():
+    async def fetch(ids):
+        raise UpstreamUnavailableError("down")
+
+    get_cache().set("test", "/x/1", 10, ttl=60)
+    get_cache().set("test", "/x/2", 20, ttl=-60)
+
+    items = await cached_items("test", "/x", [1, 2, 3], fetch, ttl=lambda _: 60)
+
+    assert items == ({1: 10, 2: 20}, False)

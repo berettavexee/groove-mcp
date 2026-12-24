@@ -6,10 +6,12 @@ API docs: https://developers.deezer.com/api
 
 import asyncio
 import re
+from collections.abc import Iterable
 from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from .cache import cached_items
 from .errors import GrooveError
 from .http import ApiClient
 
@@ -297,6 +299,34 @@ async def get_track(track_id: int) -> DeezerTrack:
     """
     data = await get_track_data(track_id)
     return DeezerTrack(**data)
+
+
+async def _fetch_identities(track_ids: list[int]) -> dict[int, dict]:
+    answers = await asyncio.gather(
+        *(get_track_data(i) for i in track_ids), return_exceptions=True
+    )
+    found = {}
+    for track_id, data in zip(track_ids, answers, strict=True):
+        if isinstance(data, GrooveError):
+            continue
+        if isinstance(data, BaseException):
+            raise data
+        found[track_id] = {
+            "isrc": data.get("isrc") or "",
+            "year": int((data.get("release_date") or "0")[:4]) or None,
+        }
+    return found
+
+
+async def get_identities(track_ids: Iterable[int]) -> dict[int, dict]:
+    """ISRC and release year of many tracks, without those that Deezer refuses.
+
+    Unlike ranks and availability, they do not change: they are cached for a month.
+    """
+    found, _ = await cached_items(
+        "deezer", "/identity", track_ids, _fetch_identities, ttl=lambda _: 30 * 86400
+    )
+    return found
 
 
 async def get_track_by_isrc(isrc: str) -> dict:

@@ -80,6 +80,18 @@ async def test_live_playlist():
     assert all(re.search(r",[A-Z]{2}[A-Z0-9]{10},", row) for row in rows)
 
 
+async def test_live_playlist_by_songs_and_lookup_of_their_years():
+    songs = ["Diana Ross - I'm Coming Out", "Years & Years - King"]
+    result = await server.mcp.call_tool(
+        "music_playlist_build", {"tracks": songs, "since": 2006}
+    )
+
+    playlist = json.loads(result.content[0].text)
+    assert playlist["track_count"] == 2
+    assert "1980" in playlist["outside_period"][0]  # 2003 on Deezer
+    assert len(playlist["outside_period"]) == 1
+
+
 @pytest.mark.skipif(not GENIUS_TOKEN, reason="needs GENIUS_ACCESS_TOKEN")
 @pytest.mark.parametrize(
     ("name", "arguments", "expected"),
