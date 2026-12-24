@@ -1,47 +1,71 @@
 # groove-mcp
 
-MCP (Model Context Protocol) server for music metadata search — **Deezer**, **Last.fm**, **ListenBrainz**, **MusicBrainz**, **Cover Art Archive**, **iTunes**, **Genius**, **LRCLIB** & **TheAudioDB**.
+MCP (Model Context Protocol) server for music metadata, merging **Deezer**,
+**MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **iTunes**, **LRCLIB**,
+**TheAudioDB** and **Wikipedia** — plus **Genius** and **Last.fm** with a key.
 
-Exposes read-only music metadata tools to any MCP-compatible AI assistant (Claude Desktop, Vibe, etc.).
-
-Includes a **SQLite cache** to reduce latency, respect rate limits, and enable offline access to previously fetched data.
+Exposes read-only music metadata tools to any MCP-compatible AI assistant (Claude
+Desktop, Vibe, etc.). Everything but Genius and Last.fm works without any account.
 
 ## Features
+
+### Unified lookups — start here
+One call queries several catalogs, matches the results through ISRC or barcode, and
+returns a single record with the IDs needed by the other tools:
+
+- `music_track_lookup` — By title and artist, or ISRC: album, dates, label, genres,
+  BPM, credits (producers, writers, performers), cover, lyrics
+- `music_album_lookup` — By title and artist, or UPC: type, original release date,
+  label, genres, tracklist, cover, Wikipedia summary, links
+- `music_artist_lookup` — By name: biography, origin, genres, studio albums, top
+  tracks, similar artists, links
+
+`sources` tells what each catalog answered: when one is down, the others still count.
 
 ### Cache (SQLite)
 - `cache_stats` — View cache statistics (entries, size, by service)
 - `cache_clear` — Clear cache entries (all or by service)
 - `cache_clear_expired` — Remove expired entries only
 
-Most API responses are automatically cached with **adaptive TTLs** based on
-content age. Deezer uses a fixed **1-hour TTL** instead, because ranks, fan
-counts, rights and availability are mutable even for old releases:
+Responses about a **single item** are cached with an adaptive TTL, based on the age
+of the content:
 
-| Content Age | TTL | Example |
-|------------|-----|---------|
-| > 10 years | 30 days | Discovery (2001), RAM (2013) |
-| 5-10 years | 7 days | Albums 2016-2021 |
-| 1-5 years | 24 hours | Albums 2021-2025 |
-| < 1 year | 1 hour | Recent releases |
-| < 1 month | 15 minutes | Brand new releases (data in flux) |
+| Content Age | TTL |
+|------------|-----|
+| > 10 years | 30 days |
+| 5-10 years | 7 days |
+| 1-5 years | 24 hours |
+| < 1 year | 1 hour |
+| < 1 month | 15 minutes |
 
-When no release date is available, services fall back to default TTLs:
+Searches, lists and items without a date use the TTL of their service:
+
 | Service | Default TTL |
 |---------|-------------|
-| MusicBrainz | 7 days |
-| Cover Art Archive | 7 days |
 | LRCLIB | 30 days |
-| iTunes / Genius / TheAudioDB | 24 hours |
+| MusicBrainz / Cover Art Archive / Wikipedia | 7 days |
+| iTunes / Genius / TheAudioDB / ListenBrainz Labs | 24 hours |
 | Deezer / Last.fm / ListenBrainz | 1 hour |
+
+Deezer always uses 1 hour, because ranks, fan counts, rights and availability change
+even for old releases. ListenBrainz "playing now" and recent listens are never cached.
+
+Expired entries are kept for 90 days as a fallback: when an API is down, they are
+served with a warning.
+
+### Reliability
+- Requests are spaced to respect each API's limits (1 per second for MusicBrainz)
+- Timeouts, rate limiting and server errors are retried, honoring `Retry-After`
+- Errors reach the assistant with their cause, never with a URL or a key
 
 ### Deezer (no auth required for public data)
 
-The historical tools keep their **normalized response contracts** for
-compatibility. New atomic tools and high-level aggregators return **raw Deezer
-JSON**, preserving all fields and pagination metadata (`data`, `total`, `next`,
-`checksum`, etc.). API errors returned with HTTP 200 are raised explicitly.
+Responses are trimmed of image variants, hashes, API links and signed URLs, which make
+up most of Deezer's JSON. Use `deezer_get` for the untouched response of any
+endpoint, or set `DEEZER_RAW_OUTPUT=true` to disable trimming everywhere. API errors
+returned with HTTP 200 are raised explicitly.
 
-### Historical normalized tools
+#### Normalized tools
 - `deezer_search` — Search tracks, albums, artists, playlists, podcasts and
   radios, with `limit`/`index` pagination
 - `deezer_track_info` — Normalized track metadata
@@ -49,7 +73,7 @@ JSON**, preserving all fields and pagination metadata (`data`, `total`, `next`,
 - `deezer_artist_info` — Normalized artist metadata
 - `deezer_artist_top` — Artist's top tracks as a JSON array
 
-### Raw atomic tools
+#### Atomic tools
 - `deezer_artist_albums` — Artist's albums with pagination metadata
 - `deezer_artist_related` — Related/similar artists with pagination metadata
 - `deezer_artist_playlists` — Playlists associated with an artist
@@ -60,7 +84,7 @@ JSON**, preserving all fields and pagination metadata (`data`, `total`, `next`,
 - `deezer_chart` — All chart categories: tracks, albums, artists, playlists and
   podcasts, globally or for a genre
 
-### High-level aggregators
+#### Aggregators
 - `deezer_artist_overview` — Combines artist info with selected `top`, `albums`,
   `related`, `playlists` and `radio` resources. Defaults to `top`, `albums` and
   `related`; calls the atomic functions concurrently.
@@ -68,7 +92,7 @@ JSON**, preserving all fields and pagination metadata (`data`, `total`, `next`,
 - `deezer_track_overview` — Combines track metadata with full album and artist
   info. Missing relations are returned as `null`.
 
-### Raw public endpoint access
+#### Raw public endpoint access
 `deezer_get` provides validated raw GET access to the other public catalog
 endpoints, including:
 - `/artist/{id}/fans`, `/album/{id}/fans`, `/playlist/{id}/fans`
@@ -81,6 +105,7 @@ endpoints, including:
 - `/editorial`, `/editorial/{id}/selection`, `/editorial/{id}/charts`,
   `/editorial/{id}/releases`
 - `/podcast/{id}`, `/podcast/{id}/episodes`, `/episode/{id}`
+- `/track/isrc:{isrc}`, `/album/upc:{upc}`
 
 Only public read-only **catalog** endpoints are allowed. All user library and
 profile endpoints, user search, OAuth endpoints, credentials and redirects are
@@ -88,56 +113,61 @@ rejected. Query parameters are limited to `q`, `limit`, `index`, `strict` and
 `ordering`; pagination is clamped. Absolute `next` URLs are not accepted as
 paths—use `index` for pagination.
 
-### Last.fm (⚠️ Pro subscription required since Dec 2026)
-- `lastfm_search_tracks` / `lastfm_search_artists` — Search
-- `lastfm_track_info` — Tags, listeners, playcount, wiki, similar tracks
-- `lastfm_artist_info` — Bio, tags, similar artists, stats
-- `lastfm_album_info` — Tags, wiki, tracklist, stats
-- `lastfm_similar_tracks` / `lastfm_similar_artists` — Discover similar music
-
-### ListenBrainz (free, open source — MetaBrainz Foundation)
-- `listenbrainz_user_stats` — Total listens, top artists, top tracks for a user
-- `listenbrainz_user_top_artists` / `listenbrainz_user_top_tracks` — User's top by time range
-- `listenbrainz_user_playing_now` — What a user is listening to right now
-- `listenbrainz_user_recent_listens` — Recent listening history
-- `listenbrainz_sitewide_top_artists` / `listenbrainz_sitewide_top_tracks` — Global trends
-- `listenbrainz_metadata_lookup` — MusicBrainz MBIDs and tags for a recording
-- `listenbrainz_search_recordings` — Fuzzy recording search (Labs)
-
-### MusicBrainz (no auth required, 1 req/s rate limit)
+### MusicBrainz (no auth required)
 - `musicbrainz_search_recordings` / `musicbrainz_search_releases` / `musicbrainz_search_artists` — Search
-- `musicbrainz_recording_info` — MBID, ISRCs, artist credits, releases
-- `musicbrainz_release_info` — Label, barcode, country, tracklist
-- `musicbrainz_artist_info` — Bio, aliases, tags, life span
+- `musicbrainz_recording_info` — ISRCs, genres, first releases, full credits
+- `musicbrainz_release_info` — One edition of an album: label, barcode, tracklist
+- `musicbrainz_release_group_info` — An album, all editions together: type, original date, links
+- `musicbrainz_artist_info` — Origin, life span, aliases, genres, external links
+- `musicbrainz_artist_discography` — One entry per album, single or EP
 - `musicbrainz_lookup_isrc` — Cross-reference tracks by ISRC code
 
+### ListenBrainz (free, open source — MetaBrainz Foundation)
+- `listenbrainz_similar_artists` — Artists played in the same sessions
+- `listenbrainz_artist_top_recordings` — Most listened recordings of an artist
+- `listenbrainz_user_stats` — Totals and all-time tops for a user
+- `listenbrainz_user_top_artists` / `listenbrainz_user_top_tracks` — User's top by time range
+- `listenbrainz_user_playing_now` / `listenbrainz_user_recent_listens` — Live activity
+- `listenbrainz_sitewide_top_artists` / `listenbrainz_sitewide_top_tracks` — Global trends
+- `listenbrainz_metadata_lookup` — From a name: MBIDs, ISRCs, year, tags, credits
+- `listenbrainz_search_recordings` — Fuzzy recording search (Labs)
+
+### Wikipedia (no auth required)
+- `wikipedia_artist` / `wikipedia_album` — Introduction in the language of your choice,
+  found through the MusicBrainz ID, hence without homonyms
+
 ### Cover Art Archive (no auth required)
-- `coverart_get` — All cover images for a release (front, back, booklet...)
-- `coverart_front_url` — Direct URL to front cover (250px or 500px)
+- `coverart_get` — All images of a release or release group (front, back, booklet...)
+- `coverart_front_url` — Direct URL to the front cover (250, 500 or 1200px)
+
+### LRCLIB (no auth required)
+- `lrclib_search_lyrics` — Search lyrics; returns matches and their ID
+- `lrclib_get_lyrics` — Synchronized (LRC) and plain-text lyrics, by track or ID
 
 ### iTunes Search API (no auth required)
 - `itunes_search_tracks` / `itunes_search_albums` / `itunes_search_artists` — Search
 - `itunes_album_tracks` — All tracks from an album
-- `itunes_artist_albums` — All albums from an artist
+- `itunes_artist_albums` — Albums from an artist (up to 200)
 
-### Genius (free, optional auth for higher rate limits)
-- `genius_search_songs` — Search songs, returns lyrics URLs and annotation counts
-- `genius_song_info` — Title, artist, album, release date, lyrics state
-- `genius_song_annotations` — Annotations and explanations for a song
-- `genius_artist_info` — Bio, social links, followers
-- `genius_artist_songs` — Songs by an artist (sortable by popularity/title/date)
+### TheAudioDB (works with the public test key)
+- `theaudiodb_search_artists` / `theaudiodb_artist_info` — Bio, genre, mood, artwork
+- `theaudiodb_artist_albums` / `theaudiodb_search_albums` — Artwork, label, review
+- `theaudiodb_album_tracks` / `theaudiodb_search_tracks` — Videos, and audio features
+  (tempo, key, energy...) for some tracks
+- `theaudiodb_artist_videos` — Music videos
 
-### LRCLIB (free, no auth required)
-- `lrclib_search_lyrics` — Search synchronized (LRC) and plain-text lyrics
-- `lrclib_get_lyrics` — Get lyrics for a specific track (with optional duration matching)
+### Genius (free token required)
+Hidden until `GENIUS_ACCESS_TOKEN` is set.
+- `genius_search_songs` / `genius_song_info` — Song details, lyrics URL
+- `genius_song_annotations` — Annotated passages and their explanation
+- `genius_artist_info` / `genius_artist_songs` — Artist profile and songs
 
-### TheAudioDB (free API key required)
-- `theaudiodb_search_artists` — Bio, genre, country, artwork URLs
-- `theaudiodb_artist_info` — Detailed artist info with biography
-- `theaudiodb_artist_albums` — All albums by an artist
-- `theaudiodb_search_albums` — Search albums with artwork
-- `theaudiodb_album_tracks` — Tracklist with durations and music video URLs
-- `theaudiodb_search_tracks` — Search tracks with video links
+### Last.fm (paid subscription required since Dec 2026)
+Hidden until `LASTFM_API_KEY` is set. ListenBrainz provides similar artists and
+charts for free.
+- `lastfm_search_tracks` / `lastfm_search_artists` — Search
+- `lastfm_track_info` / `lastfm_artist_info` / `lastfm_album_info` — Tags, wiki, stats
+- `lastfm_similar_tracks` / `lastfm_similar_artists` — Discover similar music
 
 ## Installation
 
@@ -149,32 +179,37 @@ python3.12 -m venv .venv
 
 ## Configuration
 
-Create a `.env` file for services that need credentials:
+Everything is optional. Set environment variables, or write them to
+`~/.config/groove-mcp/.env` (a `.env` in the current directory is read too, but MCP
+clients rarely start servers from the project directory):
 
 ```bash
-# Last.fm — requires a Pro subscription (€4.99/mois) since Dec 2026
-# Get a key at https://www.last.fm/api/account/create
-LASTFM_API_KEY=your_api_key_here
-LASTFM_API_SECRET=your_api_secret_here
+# Tools to expose, by prefix. Fewer tools leave more context to the conversation.
+# Default: all those that are usable with the configured keys.
+GROOVE_SERVICES=music,deezer,musicbrainz
 
-# ListenBrainz — optional, for authenticated endpoints
-# Get a token at https://listenbrainz.org/settings/
-LISTENBRAINZ_TOKEN=your_token_here
-
-# Genius — optional, raises rate limits
-# Get a token at https://genius.com/api-clients
+# Genius — free token from https://genius.com/api-clients
 GENIUS_ACCESS_TOKEN=your_token_here
 
-# TheAudioDB — free key required
-# Get a key at https://www.theaudiodb.com/
+# TheAudioDB — personal key, instead of the public test key
 THEAUDIODB_API_KEY=your_key_here
 
-# Cache — optional, defaults shown
+# ListenBrainz — token from https://listenbrainz.org/settings/
+LISTENBRAINZ_TOKEN=your_token_here
+
+# Last.fm — requires a paid subscription
+LASTFM_API_KEY=your_api_key_here
+
+# Return Deezer JSON untouched
+DEEZER_RAW_OUTPUT=false
+
+# User-Agent sent to every API, e.g. with a way to contact you
+HTTP_USER_AGENT=
+
+# Cache
 CACHE_DB_PATH=~/.cache/groove-mcp/cache.db
 CACHE_ENABLED=true
 ```
-
-Deezer, MusicBrainz, Cover Art Archive, iTunes, LRCLIB and most ListenBrainz endpoints work without any configuration. TheAudioDB works with the public test key `123` if no key is provided.
 
 ## Usage with Claude Desktop
 
@@ -186,7 +221,7 @@ Add to your `claude_desktop_config.json`:
     "groove": {
       "command": "/home/beretta/code/groove-mcp/.venv/bin/groove-mcp",
       "env": {
-        "LASTFM_API_KEY": "your_api_key_here"
+        "GROOVE_SERVICES": "music,deezer,musicbrainz"
       }
     }
   }
@@ -202,13 +237,22 @@ vibe mcp add groove -- /home/beretta/code/groove-mcp/.venv/bin/groove-mcp
 ## Development
 
 ```bash
-# Run tests
+# Run tests: offline, on responses recorded from the real APIs
 .venv/bin/python -m pytest
+
+# Check that the real APIs still behave as expected
+.venv/bin/python -m pytest -m live
 
 # Lint
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
 ```
+
+- `http.py` — shared client: rate limiting, retries, cache, safe errors
+- `cache.py` — SQLite cache and TTLs
+- one module per service, returning plain data or Pydantic models
+- `music.py` — lookups merging several services, using `matching.py`
+- `server.py` — the tools; `registry.py` turns them into MCP tools
 
 ## License
 
