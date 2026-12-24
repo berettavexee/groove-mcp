@@ -90,7 +90,8 @@ served with a warning.
 
 ### Reliability
 - Requests are spaced to respect each API's limits (1 per second for MusicBrainz)
-- Timeouts, rate limiting and server errors are retried, honoring `Retry-After`
+- Timeouts, rate limiting and server errors are retried, up to 4 times, or 8 when the
+  server says when to come back (`Retry-After`), as MusicBrainz does under heavy load
 - Errors reach the assistant with their cause, never with a URL or a key
 
 ### Deezer (no auth required for public data)

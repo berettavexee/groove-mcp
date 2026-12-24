@@ -6,7 +6,7 @@ import pytest
 from groove_mcp.cache import collect_stale_notes, get_cache
 from groove_mcp.config import settings
 from groove_mcp.errors import GrooveError, NotFoundError, UpstreamUnavailableError
-from groove_mcp.http import MAX_ATTEMPTS, ApiClient
+from groove_mcp.http import MAX_ATTEMPTS, MAX_INVITED_ATTEMPTS, ApiClient
 
 URL = "https://api.example/item"
 
@@ -79,6 +79,23 @@ async def test_retry_after_is_honored_within_reason(api, client, header, delay):
     await client.get("/item")
 
     assert api.sleeps == [delay]
+
+
+async def test_more_attempts_when_the_server_says_when_to_come_back(api, client):
+    for _ in range(MAX_INVITED_ATTEMPTS - 1):
+        api.add(URL, status=503, headers={"Retry-After": "1"})
+    api.add(URL, {"ok": True})
+
+    assert await client.get("/item") == {"ok": True}
+    assert api.sleeps == [1.0] * (MAX_INVITED_ATTEMPTS - 1)
+
+
+async def test_attempts_are_limited_even_so(api, client):
+    api.add(URL, status=503, headers={"Retry-After": "1"})
+
+    with pytest.raises(UpstreamUnavailableError):
+        await client.get("/item")
+    assert len(api.requests) == MAX_INVITED_ATTEMPTS
 
 
 async def test_not_found_is_not_retried(api, client):

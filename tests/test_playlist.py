@@ -472,7 +472,7 @@ async def test_reissues_of_old_artists_are_not_trusted(catalog, musicbrainz_is_d
 
 async def test_dating_has_a_time_limit(catalog, monkeypatch):
     monkeypatch.setattr(playlist, "DATING_SECONDS", -1)
-    catalog.add(MB, mb_answer(dict.fromkeys(range(1000, 1002), 1985)))
+    catalog.add(MB, mb_answer(dict.fromkeys(range(1000, 1004), 1985)))
 
     result = await playlist.build(
         artists=["Alpha"], similar=0, duration_minutes=16, since=2000, save=False
@@ -480,6 +480,22 @@ async def test_dating_has_a_time_limit(catalog, monkeypatch):
 
     assert "ask again" in result["notes"][0]
     assert result["track_count"] == 2
+
+
+async def test_replacements_come_from_other_artists(catalog):
+    old = dict.fromkeys(range(1000, 1019), 1985)  # all but the last one
+    catalog.add(MB, mb_answer(old))
+
+    result = await playlist.build(
+        artists=["Alpha", "Bravo", "Charlie", "Delta"],
+        similar=0,
+        duration_minutes=12,
+        since=2006,
+    )
+
+    assert artists_of(result) == ["Bravo", "Charlie", "Delta"]
+    # A single round was enough, thanks to the tracks dated in advance.
+    assert catalog.urls().count(MB) == 1
 
 
 @pytest.mark.parametrize(

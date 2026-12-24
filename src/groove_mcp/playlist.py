@@ -9,7 +9,7 @@ import csv
 import re
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from pathlib import Path
 
 from . import deezer, itunes, musicbrainz
@@ -24,6 +24,7 @@ MAX_LISTED = 200  # tracks asked for by name
 MIN_SECONDS, MAX_SECONDS = 60, 600  # neither interludes nor whole concerts
 DATING_SECONDS = 30.0  # MCP clients often give up after a minute
 LOOKAHEAD = 40  # tracks dated in advance, among artists out of the period
+SPARE_RATIO = 1.5  # duration dated, compared to the duration needed
 DEFAULT_MINUTES = 120
 STYLE_PLAYLISTS = 20  # public playlists read to learn about a style
 STYLE_ARTISTS = 60
@@ -77,20 +78,24 @@ def _playable(tracks: list[dict], artist_id: int) -> list[dict]:
     return list(kept.values())
 
 
-def _arrange(pools: list[Pool], target: int, total: int = 0) -> list[dict]:
+def _arrange(
+    pools: list[Pool], target: float, total: int = 0, late: Sequence[int] = ()
+) -> list[dict]:
     """Alternate artists, in proportion to their weight, up to the target duration.
 
-    `total` is the duration of the tracks already in the playlist.
+    `total` is the duration of the tracks already in the playlist, and `late` the
+    number of turns that each artist has to wait before its first one.
 
     Each artist has its own pace (its weight) and its own starting point, which
     spreads its tracks evenly over the whole playlist.
     """
     counts = [0] * len(pools)
+    late = late or counts.copy()
     chosen: list[dict] = []
     previous = None
 
     def turn(i: int) -> float:
-        return (counts[i] + (i + 0.5) / len(pools)) / pools[i][0]
+        return (late[i] + counts[i] + (i + 0.5) / len(pools)) / pools[i][0]
 
     while ready := [i for i, (_, pool) in enumerate(pools) if counts[i] < len(pool)]:
         i = min([i for i in ready if i != previous] or ready, key=turn)
@@ -411,8 +416,21 @@ async def _fill(
     sizes = [len(pool) for _, pool in pools]
     ahead = LOOKAHEAD // max(1, len(pools))
     late = False
+
+    def arrange(ratio: float) -> list[dict]:
+        # After a track out of the period, an artist is likely to have others: it
+        # loses a turn, so that the replacement comes from someone else.
+        left = [
+            (pool, len(pool[1]) < size)
+            for size, pool in zip(sizes, pools, strict=True)
+            if pool[1]
+        ]
+        return _arrange(
+            [p for p, _ in left], target * ratio, total, [o for _, o in left]
+        )
+
     while True:
-        tracks = _arrange([p for p in pools if p[1]], target, total)
+        tracks = arrange(1)
         undated = [t for t in tracks if t["id"] not in dates.years]
         if not dates.requested or not undated:
             exhausted = len(tracks) == sum(len(pool) for _, pool in pools)
@@ -421,6 +439,8 @@ async def _fill(
             # What was found so far is in the cache: the next call goes further.
             tracks = [t for t in tracks if t["id"] in dates.years]
             return tracks, "Dating tracks takes long: ask again to get more"
+        # Many tracks are dated by a single request: provide for some replacements.
+        undated = [t for t in arrange(SPARE_RATIO) if t["id"] not in dates.years]
         for size, (_, pool) in zip(sizes, pools, strict=True):
             if len(pool) < size:  # an artist mostly known for another period
                 undated += [t for t in pool if t["id"] not in dates.years][:ahead]
