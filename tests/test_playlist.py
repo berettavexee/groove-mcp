@@ -449,6 +449,34 @@ async def test_itunes_dates_what_musicbrainz_does_not_know(songs):
     assert songs.urls().count(ITUNES) == 1
 
 
+async def test_itunes_is_only_asked_what_genius_does_not_know(songs, monkeypatch):
+    monkeypatch.setattr(settings, "genius_access_token", "tok")
+    known = {
+        "title": "First",
+        "primary_artist": {"name": "Alpha"},
+        "release_date_components": {"year": 2009},
+    }
+    songs.add(
+        "https://api.genius.com/search", {"response": {"hits": [{"result": known}]}}
+    )
+    songs.add(f"{DEEZER}/track/1001", details(1001, 2022))
+    songs.add(f"{DEEZER}/track/2001", details(2001, 2022))
+    songs.add(MB, status=503)
+    songs._routes[ITUNES].clear()
+    songs.add(ITUNES, itunes_answer(("Bravo", "Second", 2012)))
+
+    result = await playlist.build(
+        tracks=["Alpha - First", "Bravo - Second"], since=2006
+    )
+
+    assert result["tracks"] == [
+        "Alpha - First (4:00, 2009)",
+        "Bravo - Second (4:00, 2012)",
+    ]
+    asked = [r.url.params["term"] for r in songs.requests if ITUNES in str(r.url)]
+    assert asked == ["Bravo Second"]
+
+
 @pytest.mark.parametrize("musicbrainz_is_down", [True, False])
 async def test_reissues_of_old_artists_are_not_trusted(catalog, musicbrainz_is_down):
     """An old hit reissued recently must not pass for a recent one."""

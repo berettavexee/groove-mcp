@@ -12,10 +12,10 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from pathlib import Path
 
-from . import deezer, itunes, musicbrainz
+from . import deezer, genius, itunes, musicbrainz
 from .config import music_dir, settings
 from .errors import GrooveError, NotFoundError
-from .matching import normalize
+from .matching import Song, normalize
 from .music import find_deezer_artist, search_deezer_track
 from .output import prune
 
@@ -189,18 +189,28 @@ def _isrc_year(isrc: str) -> int | None:
     return year + (2000 if 2000 + year <= time.localtime().tm_year else 1900)
 
 
-def _song(track: dict) -> itunes.Song:
+def _song(track: dict) -> Song:
     return track["artist"]["name"], track["title"]
+
+
+async def _years_by_name(songs: list[Song]) -> dict[Song, int | None]:
+    """Years of songs that MusicBrainz cannot date, the most doubtful ones first.
+
+    iTunes allows few requests: they are kept for what Genius does not know.
+    """
+    years = await genius.get_release_years(songs)
+    unknown = [song for song in songs if not years.get(song)]
+    return years | await itunes.get_release_years(unknown)
 
 
 class _Dates:
     """Years of the original releases, looked up only when a period is requested.
 
     Deezer often gives the date of a reissue. MusicBrainz knows better, and dates many
-    tracks at once. iTunes is as good but takes a request per track, so it is only
-    asked about the doubtful ones. The last resort is the ISRC, except for artists
-    who are older than the period: their old hits are often reissued, so a track that
-    nobody could date is not used.
+    tracks at once. Genius and iTunes are as good but take a request per track, so they
+    are only asked about the doubtful ones. The last resort is the ISRC, except for
+    artists who are older than the period: their old hits are often reissued, so a track
+    that nobody could date is not used.
     """
 
     def __init__(self, since: int | None, until: int | None) -> None:
@@ -246,9 +256,8 @@ class _Dates:
                 return 1 if self._is_veteran(track) else 0
             return 2 if abs((year or 0) - (_isrc_year(isrc) or 0)) <= 1 else 3
 
-        # Few requests are allowed: first the most doubtful tracks.
-        by_name = await itunes.get_release_years(
-            _song(t) for t in sorted(tracks, key=doubt, reverse=True) if doubt(t)
+        by_name = await _years_by_name(
+            [_song(t) for t in sorted(tracks, key=doubt, reverse=True) if doubt(t)]
         )
         for track in tracks:
             year, isrc = (identities[track["id"]][k] for k in ("year", "isrc"))

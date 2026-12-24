@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from pydantic import BaseModel, ConfigDict
 
 from . import __version__
-from .cache import cached_items
+from .cache import cached_items, year_ttl
 from .http import ApiClient
 
 MUSICBRAINZ_API_BASE = "https://musicbrainz.org/ws/2"
@@ -381,8 +381,7 @@ async def get_release_years(isrcs: Iterable[str]) -> tuple[dict[str, int | None]
         "/release-year",
         sorted({isrc for isrc in isrcs if _ISRC_RE.fullmatch(isrc)}),
         _fetch_release_years,
-        # The past does not change, but MusicBrainz still has gaps to fill.
-        ttl=lambda year: 90 * 86400 if year else 7 * 86400,
+        ttl=year_ttl,
     )
 
 

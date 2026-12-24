@@ -28,6 +28,51 @@ async def test_search_songs(api, token):
     assert api.requests[0].headers["Authorization"] == "Bearer tok"
 
 
+def hit(artist, title, year):
+    date = year and {"year": year, "month": 1, "day": 1}
+    return {
+        "result": {
+            "title": title,
+            "primary_artist": {"name": artist},
+            "release_date_components": date,
+        }
+    }
+
+
+async def test_release_years(api, token):
+    api.add(f"{API}/search", {"response": {"hits": [
+        hit("Possessed", "The Exorcist (Live)", 1984),
+        hit("Possessed", "The Exorcist", 1985),
+        hit("Possessed", "The Exorcist (Demo)", None),
+        hit("Tribute Band", "The Exorcist", 1973),
+        hit("Possessed", "Pentagram", 1984),
+    ]}})  # fmt: skip
+    # The page of the song has no date: that of the live version is not used instead.
+    api.add(f"{API}/search", {"response": {"hits": [
+        hit("Destruction", "Mad Butcher", None),
+        hit("Destruction", "Mad Butcher (Live)", 2021),
+    ]}})  # fmt: skip
+    songs = [("Possessed", "The Exorcist (Remastered)"), ("Destruction", "Mad Butcher")]
+
+    first = await genius.get_release_years(songs)
+    second = await genius.get_release_years(songs)
+
+    assert first == second == {songs[0]: 1985, songs[1]: None}
+    assert [r.url.params["q"] for r in api.requests] == [
+        "Possessed The Exorcist",
+        "Destruction Mad Butcher",
+    ]
+
+
+async def test_release_years_are_optional(api, monkeypatch):
+    assert await genius.get_release_years([("Artist", "Song")]) == {}
+    api.assert_not_called()
+
+    monkeypatch.setattr(settings, "genius_access_token", "expired")
+    api.add(f"{API}/search", status=401)
+    assert await genius.get_release_years([("Artist", "Song")]) == {}
+
+
 async def test_get_song(api, token):
     api.add(f"{API}/songs/71255", load("genius_song"))
 

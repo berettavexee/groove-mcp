@@ -6,14 +6,16 @@ Every endpoint requires a (free) access token.
 API docs: https://docs.genius.com/
 """
 
+from collections.abc import Iterable
 from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
+from .cache import cached_items, fetch_each, year_ttl
 from .config import settings
 from .errors import ConfigurationError, GrooveError, NotFoundError
 from .http import ApiClient
-from .matching import name_similarity
+from .matching import Song, first_year, main_title, name_similarity
 
 GENIUS_API_BASE = "https://api.genius.com"
 MAX_RELATED_SONGS = 10
@@ -28,7 +30,10 @@ def _headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {settings.genius_access_token}"}
 
 
-_api = ApiClient("genius", "Genius", GENIUS_API_BASE, headers=_headers)
+# The quota is not published: requests are spaced to stay reasonable.
+_api = ApiClient(
+    "genius", "Genius", GENIUS_API_BASE, min_interval=0.1, headers=_headers
+)
 
 
 def _plain(value: Any) -> Any:
@@ -157,10 +162,10 @@ def _song(data: dict) -> GeniusSong:
     )
 
 
-async def _get(path: str, params: dict | None = None) -> dict:
+async def _get(path: str, params: dict | None = None, *, cache: bool = True) -> dict:
     # Checked first, so that a missing token is reported even on a cache hit.
     _headers()
-    return (await _api.get(path, params, check=_check))["response"]
+    return (await _api.get(path, params, check=_check, cache=cache))["response"]
 
 
 async def search_songs(query: str, limit: int = 10) -> list[GeniusSong]:
@@ -168,6 +173,43 @@ async def search_songs(query: str, limit: int = 10) -> list[GeniusSong]:
     limit = max(1, min(limit, 20))
     data = await _get("/search", {"q": query, "per_page": limit})
     return [_song(h["result"]) for h in data["hits"][:limit]]
+
+
+async def _fetch_release_year(song: Song) -> int | None:
+    artist, title = song
+    # Only the year is worth keeping.
+    data = await _get("/search", {"q": f"{artist} {main_title(title)}"}, cache=False)
+    results = [hit["result"] for hit in data["hits"]]
+    return first_year(
+        song,
+        (
+            (
+                r["title"],
+                r["primary_artist"]["name"],
+                (r.get("release_date_components") or {}).get("year"),
+            )
+            for r in results
+        ),
+        closest=True,  # a live version has its own page and its own date
+    )
+
+
+async def get_release_years(songs: Iterable[Song]) -> dict[Song, int | None]:
+    """Year of the first release of songs, given by artist and title.
+
+    There is a request for each new song. Songs are missing from the result when
+    Genius refuses to answer, and all of them are without a token.
+    """
+    if not settings.genius_access_token:
+        return {}
+    years, _ = await cached_items(
+        "genius",
+        "/release-year",
+        songs,
+        lambda new: fetch_each(new, _fetch_release_year),
+        ttl=year_ttl,
+    )
+    return years
 
 
 async def get_song(song_id: int) -> GeniusSong:

@@ -42,10 +42,11 @@ the period go first, then the last ones, and `left_out` lists them. Without it, 
 song is kept.
 
 `since` and `until` restrict the period, based on the **original** release, as Deezer
-often gives the date of a reissue. Years come from MusicBrainz, 50 tracks per request,
-then from iTunes for the doubtful ones (20 per minute at most). Songs asked for by name
-are kept even out of the period, and listed. Otherwise, an old artist's track that
-nobody could date is replaced, rather than taking a reissue for a new song.
+often gives the date of a reissue. Years come from MusicBrainz, 50 tracks per request.
+The doubtful ones are checked with Genius (with a token), then iTunes (20 per minute at
+most). Songs asked for by name are kept even out of the period, and listed. Otherwise,
+an old artist's track that nobody could date is replaced, rather than taking a reissue
+for a new song.
 
 The CSV file has the ISRC of each track, and can be imported into a streaming account
 with services such as TuneMyMusic or Soundiiz. It is written to your music folder
@@ -198,7 +199,8 @@ paths—use `index` for pagination.
 - `theaudiodb_artist_videos` — Music videos
 
 ### Genius (free token required)
-Hidden until `GENIUS_ACCESS_TOKEN` is set.
+Hidden until `GENIUS_ACCESS_TOKEN` is set. The token also gives playlists more reliable
+years, even when these tools are not exposed (see `GROOVE_SERVICES`).
 - `genius_search_songs` — Search; returns IDs and lyrics URLs
 - `genius_song_info` — Credits by role, and samples, interpolations, covers, remixes
 - `genius_song_annotations` — Annotated passages and their explanation

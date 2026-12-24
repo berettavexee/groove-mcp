@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from groove_mcp import http, itunes, server
+from groove_mcp import genius, http, itunes, server
 from groove_mcp.config import settings
 
 pytestmark = pytest.mark.live
@@ -121,6 +121,13 @@ async def test_live_release_years():
 async def test_live_genius(name, arguments, expected, monkeypatch):
     monkeypatch.setattr(settings, "genius_access_token", GENIUS_TOKEN)
     await check(name, arguments, expected)
+
+
+@pytest.mark.skipif(not GENIUS_TOKEN, reason="needs GENIUS_ACCESS_TOKEN")
+async def test_live_genius_release_years(monkeypatch):
+    monkeypatch.setattr(settings, "genius_access_token", GENIUS_TOKEN)
+    songs = {("Possessed", "The Exorcist"): 1985, ("Metallica", "One"): 1988}
+    assert await genius.get_release_years(songs) == songs
 
 
 async def check(name, arguments, expected):

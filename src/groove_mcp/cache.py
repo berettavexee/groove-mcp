@@ -380,6 +380,11 @@ async def cached_items(
     return items | expired | fetched, True
 
 
+def year_ttl(year: int | None) -> int:
+    """Lifetime of a release year. The past does not change, but gaps get filled."""
+    return 90 * 86400 if year else 7 * 86400
+
+
 async def fetch_each(
     ids: Iterable[Any], fetch_fn: Callable[[Any], Awaitable[Any]]
 ) -> dict[Any, Any]:

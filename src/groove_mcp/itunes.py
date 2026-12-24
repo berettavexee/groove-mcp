@@ -11,18 +11,15 @@ from collections.abc import Iterable
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
-from .cache import cached_items, fetch_each
+from .cache import cached_items, fetch_each, year_ttl
 from .http import ApiClient
-from .matching import main_title, track_score
+from .matching import Song, first_year, main_title
 
 ITUNES_SEARCH_BASE = "https://itunes.apple.com"
 MAX_RESULTS = 200
-MIN_MATCH_SCORE = 0.9
 YEARS_PER_MINUTE = 20  # what Apple allows, approximately
 
 _api = ApiClient("itunes", "iTunes", ITUNES_SEARCH_BASE)
-
-Song = tuple[str, str]  # artist, title
 
 
 class ITunesBase(BaseModel):
@@ -99,14 +96,14 @@ async def _fetch_release_year(song: Song) -> int | None:
     }
     # Only the year is worth keeping.
     results = (await _api.get("/search", params, cache=False))["results"]
-    years = [
-        int(r["releaseDate"][:4])
-        for r in results
-        if r.get("releaseDate")
-        and track_score(title, artist, r.get("trackName", ""), r.get("artistName"))
-        >= MIN_MATCH_SCORE
-    ]
-    return min(years, default=None)
+    return first_year(
+        song,
+        (
+            (r.get("trackName", ""), r.get("artistName"), int(r["releaseDate"][:4]))
+            for r in results
+            if r.get("releaseDate")
+        ),
+    )
 
 
 async def _fetch_release_years(songs: list[Song]) -> dict[Song, int | None]:
@@ -128,7 +125,7 @@ async def get_release_years(songs: Iterable[Song]) -> dict[Song, int | None]:
         "/release-year",
         songs,
         _fetch_release_years,
-        ttl=lambda year: 90 * 86400 if year else 7 * 86400,
+        ttl=year_ttl,
     )
     return years
 

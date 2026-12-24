@@ -2,7 +2,11 @@
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from difflib import SequenceMatcher
+
+Song = tuple[str, str]  # artist, title
+SAME_SONG = 0.9  # score above which a candidate is the song, or a version of it
 
 _FEATURING = re.compile(r"\b(?:feat|ft|featuring)\b.*", re.IGNORECASE)
 _BRACKETS = re.compile(r"[(\[].*?[)\]]")
@@ -68,3 +72,24 @@ def track_score(
     wanted = {m.casefold() for m in _VERSION.findall(title)}
     found = {m.casefold() for m in _VERSION.findall(found_title)}
     return score - 0.05 * len(wanted ^ found)
+
+
+def first_year(
+    song: Song,
+    candidates: Iterable[tuple[str, str | None, int | None]],
+    *,
+    closest: bool = False,
+) -> int | None:
+    """Year of a song: the earliest of the candidates (title, artist, year) that fit.
+
+    With `closest`, only the best titles count, even when they have no year. This suits
+    catalogs with an entry for each version, rather than for each release.
+    """
+    artist, title = song
+    scored = [
+        (score, year)
+        for found_title, found_artist, year in candidates
+        if (score := track_score(title, artist, found_title, found_artist)) >= SAME_SONG
+    ]
+    best = max((score for score, _ in scored), default=0) if closest else 0
+    return min((year for score, year in scored if year and score >= best), default=None)
