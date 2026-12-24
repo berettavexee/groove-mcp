@@ -35,6 +35,14 @@ def similarity(a: str | None, b: str | None) -> float:
     return 1.0 if a == b else SequenceMatcher(None, a, b).ratio()
 
 
+def resembles(asked: str, found: str) -> bool:
+    """Whether a name that does not match is still worth suggesting."""
+    a, b = f" {normalize(asked)} ", f" {normalize(found)} "
+    if a.isspace() or b.isspace():
+        return False
+    return a in b or b in a or similarity(asked, found) >= 0.6
+
+
 def track_score(
     title: str, artist: str | None, found_title: str, found_artist: str | None
 ) -> float:

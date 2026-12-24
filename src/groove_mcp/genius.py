@@ -6,13 +6,15 @@ Every endpoint requires a (free) access token.
 API docs: https://docs.genius.com/
 """
 
+import re
 from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from .config import settings
-from .errors import ConfigurationError, GrooveError
+from .errors import ConfigurationError, GrooveError, NotFoundError
 from .http import ApiClient
+from .matching import similarity
 
 GENIUS_API_BASE = "https://api.genius.com"
 MAX_RELATED_SONGS = 10
@@ -32,7 +34,8 @@ _api = ApiClient("genius", "Genius", GENIUS_API_BASE, headers=_headers)
 
 def _plain(value: Any) -> Any:
     """Formatted texts come as {"plain": "..."}, depending on `text_format`."""
-    return value.get("plain") if isinstance(value, dict) else value
+    value = value.get("plain") if isinstance(value, dict) else value
+    return None if value == "?" else value  # stands for a missing text
 
 
 def _text(value: str) -> str:
@@ -195,6 +198,21 @@ async def get_artist(artist_id: int) -> GeniusArtist:
     """Get an artist by Genius ID."""
     data = await _get(f"/artists/{artist_id}", {"text_format": "plain"})
     return GeniusArtist(**data["artist"])
+
+
+async def find_artist(names: list[str]) -> GeniusArtist:
+    """Find an artist by any of its names, through its songs.
+
+    Genius has no artist search, and writes some names twice, such as
+    "愛探眼影 (Aisagasu Eye Shadow)".
+    """
+    for song in await search_songs(names[0]):
+        if not (artist := song.primary_artist):
+            continue
+        found = [artist.name, *re.findall(r"\(([^)]+)\)", artist.name)]
+        if any(similarity(a, b) >= 0.9 for a in names for b in found):
+            return await get_artist(artist.id)
+    raise NotFoundError(f"No Genius artist named {names[0]!r}")
 
 
 async def get_artist_songs(

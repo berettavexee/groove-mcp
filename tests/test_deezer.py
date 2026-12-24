@@ -450,3 +450,30 @@ def test_slim_keeps_the_information_and_drops_the_bulk():
     assert "preview" not in track
     assert "preview" in slim(raw, keep=frozenset({"preview"}))
     assert track["explicit_lyrics"] is False  # false is an information
+
+
+def test_slim_shortens_the_items_of_lists():
+    raw = load("deezer_track")
+    guest = {
+        **raw,
+        "contributors": [{"id": 27, "name": "Daft Punk"}, {"id": 1, "name": "X"}],
+    }
+    blocked = {**raw, "readable": False, "explicit_lyrics": True}
+
+    first, second, third = slim({"data": [raw, guest, blocked]})["data"]
+
+    assert first["id"] == 3135553
+    assert first["title"] == "One More Time"
+    assert first["duration"] == 320
+    assert first["artist"] == {"id": 27, "name": "Daft Punk"}
+    assert first["album"] == {"id": 302127, "title": "Discovery"}
+    assert not {"link", "readable", "explicit_lyrics", "title_short"} & first.keys()
+    assert second["contributors"] == ["X"]
+    assert third["readable"] is False
+    assert third["explicit_lyrics"] is True
+
+
+def test_slim_gives_the_next_index_instead_of_a_url():
+    page = {"data": [], "next": "https://api.deezer.com/artist/1/top?limit=5&index=10"}
+
+    assert slim(page) == {"data": [], "next_index": 10}

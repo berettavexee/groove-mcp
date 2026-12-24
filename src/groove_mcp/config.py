@@ -1,11 +1,23 @@
 """Configuration for groove-mcp."""
 
+import re
 from pathlib import Path
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 CONFIG_DIR = Path.home() / ".config" / "groove-mcp"
+
+
+def music_dir() -> Path:
+    """The music folder of the desktop, whatever its language ("~/Musique")."""
+    try:
+        text = (Path.home() / ".config" / "user-dirs.dirs").read_text()
+    except OSError:
+        text = ""
+    match = re.search(r'^XDG_MUSIC_DIR="\$HOME/(.+)"', text, re.MULTILINE)
+    folder = Path.home() / (match[1] if match else "Music")
+    return folder if folder.is_dir() else Path.home()
 
 
 class Settings(BaseSettings):
@@ -29,6 +41,8 @@ class Settings(BaseSettings):
     groove_services: str = ""
     # Return Deezer JSON untouched instead of trimming redundant fields.
     deezer_raw_output: bool = False
+    # Where playlists are written; empty means the music folder of the desktop.
+    playlist_dir: str = ""
     # Overrides the User-Agent sent to every API.
     http_user_agent: str = ""
 
@@ -36,10 +50,10 @@ class Settings(BaseSettings):
         env_file=(CONFIG_DIR / ".env", ".env"), extra="ignore"
     )
 
-    @field_validator("cache_db_path")
+    @field_validator("cache_db_path", "playlist_dir")
     @classmethod
     def _expand_home(cls, value: str) -> str:
-        return str(Path(value).expanduser())
+        return value and str(Path(value).expanduser())
 
 
 settings = Settings()

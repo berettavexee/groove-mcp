@@ -3,6 +3,7 @@
 import pytest
 
 from groove_mcp import music
+from groove_mcp.config import settings
 from groove_mcp.errors import NotFoundError
 
 from .conftest import load
@@ -181,3 +182,40 @@ async def test_artist_lookup(api):
     assert artist["top_tracks"][0]["title"] == "One More Time"
     assert artist["similar_artists"][0]["name"] == "Nile Rodgers"
     assert set(artist["sources"].values()) == {"ok"}
+
+
+async def test_little_known_artist_uses_the_other_sources(api, monkeypatch):
+    monkeypatch.setattr(settings, "genius_access_token", "tok")
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 5, "name": "Daft Punk"}]})
+    api.add(f"{DEEZER}/artist/5/top", {"data": []})
+    api.add(f"{DEEZER}/artist/5/related", {"data": [{"id": 6, "name": "Justice"}]})
+    unlinked = {**load("musicbrainz_artist"), "relations": []}
+    api.add(f"{MB}/artist", load("musicbrainz_search_artists"))
+    api.add(f"{MB}/artist/{ARTIST}", unlinked)
+    api.add(f"{MB}/release-group", load("musicbrainz_release_groups"))
+    api.add("https://labs.api.listenbrainz.org/similar-artists/json", [])
+    api.add("https://api.genius.com/search", load("genius_search"))
+    api.add("https://api.genius.com/artists/13585", load("genius_artist"))
+
+    artist = await music.lookup_artist("Daft Punk")
+
+    assert artist["similar_artists"] == [{"name": "Justice", "deezer_id": 6}]
+    assert artist["genius"]["description"]
+    assert artist["sources"]["listenbrainz"] == "not found"
+    assert artist["sources"]["deezer_related"] == artist["sources"]["genius"] == "ok"
+
+
+async def test_close_names_are_suggested(api):
+    names = ["aisagasu eye shadow", "BABYMETAL"]
+    artists = [{"id": i, "name": n} for i, n in enumerate(names)]
+    songs = [{"id": i, "title": "x", "artist": a} for i, a in enumerate(artists)]
+    api.add(f"{DEEZER}/search/artist", {"data": artists})
+    api.add(f"{DEEZER}/search/track", {"data": songs})
+    api.add(f"{MB}/artist", {"count": 0, "offset": 0, "artists": []})
+    api.add(f"{MB}/recording", {"count": 0, "offset": 0, "recordings": []})
+    api.add("https://lrclib.net/api/get", status=404)
+
+    with pytest.raises(NotFoundError, match=r"Did you mean: aisagasu eye shadow\?$"):
+        await music.lookup_artist("Aisagasu")
+    with pytest.raises(NotFoundError, match=r"mean: x by aisagasu eye shadow\?$"):
+        await music.lookup_track("Eye Shadow", "Aisagasu")

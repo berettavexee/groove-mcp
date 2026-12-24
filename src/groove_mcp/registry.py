@@ -37,7 +37,9 @@ class ToolSpec:
 REGISTRY: list[ToolSpec] = []
 
 
-def tool(*, read_only: bool = True, local: bool = False) -> Callable:
+def tool(
+    *, read_only: bool = True, destructive: bool = False, local: bool = False
+) -> Callable:
     """Register a tool, whose group is the first word of its name.
 
     The function returns plain data; the tool returns it as JSON. Anticipated
@@ -67,8 +69,9 @@ def tool(*, read_only: bool = True, local: bool = False) -> Callable:
                 fn=wrapper,
                 annotations=ToolAnnotations(
                     read_only_hint=read_only,
-                    destructive_hint=None if read_only else True,
-                    idempotent_hint=True,
+                    destructive_hint=None if read_only else destructive,
+                    # The other tools write a new file each time.
+                    idempotent_hint=read_only or destructive,
                     open_world_hint=not local,
                 ),
             )

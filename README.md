@@ -4,7 +4,7 @@ MCP (Model Context Protocol) server for music metadata, merging **Deezer**,
 **MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **iTunes**, **LRCLIB**,
 **TheAudioDB** and **Wikipedia** — plus **Genius** and **Last.fm** with a key.
 
-Exposes read-only music metadata tools to any MCP-compatible AI assistant (Claude
+Exposes music metadata tools to any MCP-compatible AI assistant (Claude
 Desktop, Vibe, etc.). Everything but Genius and Last.fm works without any account.
 
 ## Features
@@ -19,8 +19,21 @@ returns a single record with the IDs needed by the other tools:
   label, genres, tracklist, cover, Wikipedia summary, links
 - `music_artist_lookup` — By name: biography, origin, genres, studio albums, top
   tracks, similar artists, links
+- `music_playlist_build` — From artist names: a playlist of the duration you want,
+  extended to similar artists, saved as a CSV file
 
+When a name is not found, the closest ones are suggested.
 `sources` tells what each catalog answered: when one is down, the others still count.
+
+### Playlists
+`music_playlist_build` chooses among the popular tracks of each artist, without live
+versions, duplicates or unavailable tracks, and alternates artists. Dozens of requests
+are made, but the assistant only receives the result.
+
+The CSV file has the ISRC of each track, and can be imported into a streaming account
+with services such as TuneMyMusic or Soundiiz. It is written to your music folder
+(see `PLAYLIST_DIR`) and never replaces an existing file. This is the only tool that
+writes outside of the cache.
 
 ### Cache (SQLite)
 - `cache_stats` — View cache statistics (entries, size, by service)
@@ -64,6 +77,11 @@ Responses are trimmed of image variants, hashes, API links and signed URLs, whic
 up most of Deezer's JSON. Use `deezer_get` for the untouched response of any
 endpoint, or set `DEEZER_RAW_OUTPUT=true` to disable trimming everywhere. API errors
 returned with HTTP 200 are raised explicitly.
+
+Items of lists are shorter still: names, IDs, durations and dates, without links nor
+images, which the `*_info` tools provide. `readable` and `explicit_lyrics` only appear
+there when a track is unavailable or explicit, and `next_index` is the `index` of the
+next page.
 
 #### Normalized tools
 - `deezer_search` — Search tracks, albums, artists, playlists, podcasts and
@@ -204,6 +222,9 @@ LASTFM_API_KEY=your_api_key_here
 # Return Deezer JSON untouched
 DEEZER_RAW_OUTPUT=false
 
+# Where playlists are written. Default: the music folder of your desktop
+PLAYLIST_DIR=~/Music
+
 # User-Agent sent to every API, e.g. with a way to contact you
 HTTP_USER_AGENT=
 
@@ -253,6 +274,7 @@ vibe mcp add groove -- /home/beretta/code/groove-mcp/.venv/bin/groove-mcp
 - `cache.py` — SQLite cache and TTLs
 - one module per service, returning plain data or Pydantic models
 - `music.py` — lookups merging several services, using `matching.py`
+- `playlist.py` — choice and order of the tracks, CSV file
 - `server.py` — the tools; `registry.py` turns them into MCP tools
 
 ## License

@@ -19,6 +19,7 @@ from . import (
     lrclib,
     music,
     musicbrainz,
+    playlist,
     theaudiodb,
     wikipedia,
 )
@@ -27,11 +28,14 @@ from .errors import NotFoundError
 from .registry import build_server, tool
 
 INSTRUCTIONS = """\
-Read-only music metadata from several catalogs.
+Music metadata from several catalogs.
 
 Start with music_track_lookup, music_album_lookup or music_artist_lookup: a single
 call merges Deezer, MusicBrainz, lyrics, Wikipedia and more, and returns the IDs
 needed by the other tools. Use the source-specific tools to go further.
+For a playlist, choose the artists and let music_playlist_build do the rest.
+Deezer lists are shortened: "readable": false marks unavailable tracks, and the
+deezer_*_info tools give links and images.
 MusicBrainz allows one request per second, so its tools can take a few seconds.
 """
 
@@ -109,15 +113,49 @@ async def music_artist_lookup(name: str, lang: str = "en", limit: int = 10):
     return await music.lookup_artist(name, lang, limit)
 
 
+@tool(read_only=False)
+async def music_playlist_build(
+    artists: list[str],
+    duration_minutes: int = 120,
+    similar: int = 10,
+    favorites: list[str] | None = None,
+    exclude: list[str] | None = None,
+    name: str | None = None,
+    save: bool = True,
+):
+    """Build a playlist of a given duration in one call, and save it as a CSV file.
+
+    Picks popular studio tracks, without duplicates nor unavailable ones, and
+    alternates artists. The file has the ISRCs: services such as TuneMyMusic or
+    Soundiiz can import it into a streaming account.
+
+    Args:
+        artists: Names of the artists to include.
+        duration_minutes: Target duration (10-600).
+        similar: Number of similar artists to add, chosen by Deezer (0-30). Use 0
+            when `artists` is already the complete list.
+        favorites: Artists given twice as many tracks as the others. By default,
+            `artists` are favored over the similar ones.
+        exclude: Names of the artists to leave out.
+        name: Name of the playlist and of its file.
+        save: Write the file. An existing file is never overwritten.
+    """
+    return await playlist.build(
+        artists, duration_minutes, similar, favorites, exclude, name, save
+    )
+
+
 # --- Deezer tools (no auth required) ---
 
 
 def _slim(result: Any, keep: frozenset[str] = frozenset()) -> Any:
     """Trim a Deezer response, unless DEEZER_RAW_OUTPUT is set."""
-    if isinstance(result, list):
-        return [_slim(item, keep) for item in result]
-    if isinstance(result, deezer.DeezerModel):
-        result = result.model_dump()
+
+    def dump(value: Any) -> Any:
+        is_model = isinstance(value, deezer.DeezerModel)
+        return value.model_dump() if is_model else value
+
+    result = [dump(i) for i in result] if isinstance(result, list) else dump(result)
     return result if settings.deezer_raw_output else deezer.slim(result, keep)
 
 
@@ -1035,7 +1073,7 @@ async def cache_stats():
     return cache.get_cache().stats()
 
 
-@tool(read_only=False, local=True)
+@tool(read_only=False, destructive=True, local=True)
 async def cache_clear(service: str | None = None):
     """Clear cache entries. Optionally filter by service name.
 
@@ -1046,7 +1084,7 @@ async def cache_clear(service: str | None = None):
     return {"deleted": cache.get_cache().clear(service), "service": service or "all"}
 
 
-@tool(read_only=False, local=True)
+@tool(read_only=False, destructive=True, local=True)
 async def cache_clear_expired():
     """Remove expired entries, otherwise kept as a fallback when an API is down."""
     return {"deleted": cache.get_cache().clear_expired()}

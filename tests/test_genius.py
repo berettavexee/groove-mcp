@@ -99,3 +99,22 @@ async def test_missing_token(api):
     with pytest.raises(ConfigurationError, match="GENIUS_ACCESS_TOKEN"):
         await genius.search_songs("x")
     api.assert_not_called()
+
+
+async def test_find_artist_by_one_of_its_names(api, token):
+    names = ["Genius Translations", "愛探眼影 (Aisagasu Eye Shadow)"]
+    hits = [
+        {"result": {"id": i, "title": "x", "primary_artist": {"id": i, "name": n}}}
+        for i, n in enumerate(names)
+    ]
+    api.add(f"{API}/search", {"response": {"hits": hits}})
+    api.add(f"{API}/artists/1", {"response": {"artist": {
+        "id": 1, "name": names[1], "description": {"plain": "?"},
+    }}})  # fmt: skip
+
+    artist = await genius.find_artist(["aisagasu eye shadow"])
+
+    assert artist.id == 1
+    assert artist.description is None  # "?" means that there is none
+    with pytest.raises(GrooveError, match="No Genius artist"):
+        await genius.find_artist(["Someone Else"])

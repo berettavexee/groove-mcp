@@ -95,6 +95,7 @@ def api(monkeypatch, tmp_path) -> FakeApi:
         "groove_services": "",
         "deezer_raw_output": False,
         "http_user_agent": "",
+        "playlist_dir": str(tmp_path / "playlists"),
     }.items():
         monkeypatch.setattr(settings, name, value)
     monkeypatch.setattr(cache, "_cache", None)

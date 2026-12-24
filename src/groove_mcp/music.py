@@ -11,9 +11,18 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
-from . import coverart, deezer, listenbrainz, lrclib, musicbrainz, wikipedia
+from . import (
+    coverart,
+    deezer,
+    genius,
+    listenbrainz,
+    lrclib,
+    musicbrainz,
+    wikipedia,
+)
+from .config import settings
 from .errors import GrooveError, NotFoundError
-from .matching import similarity, track_score
+from .matching import resembles, similarity, track_score
 from .musicbrainz import credit_name
 from .output import prune
 
@@ -21,6 +30,7 @@ T = TypeVar("T")
 
 MIN_SCORE = 0.6
 CANDIDATES = 15
+MAX_BIOGRAPHY = 1500  # characters
 
 
 class _Sources:
@@ -28,18 +38,24 @@ class _Sources:
 
     def __init__(self) -> None:
         self.status: dict[str, str] = {}
+        self.suggestions: list[str] = []
 
     async def run(self, name: str, call: Awaitable[T]) -> T | None:
         try:
             result = await call
         except NotFoundError as exc:
-            self.status[name] = f"not found: {exc}"
+            self.status[name] = f"not found: {exc.reason}"
+            self.suggestions += exc.suggestions
             return None
         except (GrooveError, ValueError) as exc:
             self.status[name] = f"error: {exc}"
             return None
-        self.status[name] = "ok" if result is not None else "not found"
+        self.status[name] = "ok" if result not in (None, []) else "not found"
         return result
+
+    def not_found(self, kind: str) -> NotFoundError:
+        details = "; ".join(f"{k}: {v}" for k, v in self.status.items())
+        return NotFoundError(f"{kind} not found ({details})", self.suggestions)
 
 
 def _best(items: list[T], score: Callable[[T], float]) -> T | None:
@@ -50,6 +66,16 @@ def _best(items: list[T], score: Callable[[T], float]) -> T | None:
 def _quote(text: str) -> str:
     """Quote a value for the search syntaxes of Deezer and MusicBrainz."""
     return '"' + text.replace("\\", " ").replace('"', " ").strip() + '"'
+
+
+def _suggest(found: list[dict], title: str, artist: str | None) -> list[str]:
+    """Tracks or albums of a search sharing the title or the artist asked for."""
+    return [
+        f"{i['title']} by {i['artist']['name']}"
+        for i in found
+        if resembles(title, i["title"])
+        or (artist and resembles(artist, i["artist"]["name"]))
+    ]
 
 
 def _names(items: list[dict] | None) -> list[str]:
@@ -68,15 +94,17 @@ async def _find_deezer_track(title: str, artist: str | None) -> dict:
     queries = [f"{artist} {title}" if artist else title]
     if artist:
         queries.insert(0, f"artist:{_quote(artist)} track:{_quote(title)}")
+    suggestions = []
     for query in queries:
         data = await deezer.search_data(query, "track", CANDIDATES)
+        suggestions += _suggest(data["data"], title, artist)
         found = _best(
             data["data"],
             lambda t: track_score(title, artist, t["title"], t["artist"]["name"]),
         )
         if found:
             return await deezer.get_track_data(found["id"])
-    raise NotFoundError(f"No Deezer track matching {title!r} by {artist or 'anyone'}")
+    raise NotFoundError("No matching Deezer track", suggestions)
 
 
 async def _find_recording(
@@ -154,8 +182,7 @@ async def lookup_track(
         else skipped(),
     )
     if not track and recording is None:
-        details = "; ".join(f"{k}: {v}" for k, v in sources.status.items())
-        raise NotFoundError(f"Track not found ({details})")
+        raise sources.not_found("Track")
 
     album = album or {}
     mb = recording.model_dump() if recording else {}
@@ -229,7 +256,7 @@ async def _find_deezer_album(title: str, artist: str | None) -> dict:
     )
     if found is None:
         raise NotFoundError(
-            f"No Deezer album matching {title!r} by {artist or 'anyone'}"
+            "No matching Deezer album", _suggest(data["data"], title, artist)
         )
     return await deezer.get_album_data(found["id"])
 
@@ -292,8 +319,7 @@ async def lookup_album(
         upc = album.get("upc") or upc
     group = await sources.run("musicbrainz", _find_release_group(title, artist, upc))
     if not album and group is None:
-        details = "; ".join(f"{k}: {v}" for k, v in sources.status.items())
-        raise NotFoundError(f"Album not found ({details})")
+        raise sources.not_found("Album")
 
     album = album or {}
     summary = None
@@ -352,7 +378,7 @@ async def lookup_album(
 # --- Artists ---
 
 
-async def _find_deezer_artist(name: str) -> dict:
+async def find_deezer_artist(name: str) -> dict:
     data = await deezer.search_data(name, "artist", CANDIDATES)
     # Homonyms are common: among equally good names, take the most followed.
     found = max(
@@ -361,7 +387,10 @@ async def _find_deezer_artist(name: str) -> dict:
         default=None,
     )
     if found is None:
-        raise NotFoundError(f"No Deezer artist named {name!r}")
+        names = [a["name"] for a in data["data"]]
+        raise NotFoundError(
+            f"No Deezer artist named {name!r}", [n for n in names if resembles(name, n)]
+        )
     return found
 
 
@@ -380,7 +409,11 @@ async def _find_mb_artist(name: str) -> musicbrainz.MusicBrainzArtist:
         None,
     )
     if found is None:
-        raise NotFoundError(f"No MusicBrainz artist named {name!r}")
+        names = [n for a in candidates for n in (a.name, *(a.aliases or []))]
+        raise NotFoundError(
+            f"No MusicBrainz artist named {name!r}",
+            [n for n in names if resembles(name, n)],
+        )
     return await musicbrainz.get_artist(found.id)
 
 
@@ -395,12 +428,11 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
     limit = max(1, min(limit, 50))
     sources = _Sources()
     dz, mb_artist = await asyncio.gather(
-        sources.run("deezer", _find_deezer_artist(name)),
+        sources.run("deezer", find_deezer_artist(name)),
         sources.run("musicbrainz", _find_mb_artist(name)),
     )
     if dz is None and mb_artist is None:
-        details = "; ".join(f"{k}: {v}" for k, v in sources.status.items())
-        raise NotFoundError(f"Artist not found ({details})")
+        raise sources.not_found("Artist")
 
     async def skipped() -> None:
         return None
@@ -426,6 +458,19 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
     )
     dz = dz or {}
     mb = mb_artist.model_dump() if mb_artist else {}
+    names = [dz.get("name"), mb.get("name"), *(mb.get("aliases") or [])]
+    # Little-known artists: other sources fill the gaps of the usual ones.
+    related, profile = await asyncio.gather(
+        sources.run("deezer_related", deezer.get_artist_related(dz["id"], limit))
+        if dz and not similar
+        else skipped(),
+        sources.run("genius", genius.find_artist([n for n in names if n]))
+        if settings.genius_access_token and not bio
+        else skipped(),
+    )
+    description = (profile.description if profile else None) or ""
+    if len(description) > MAX_BIOGRAPHY:
+        description = description[:MAX_BIOGRAPHY] + "…"
     studio_albums = [
         g for g in (albums or {}).get("release_groups", []) if not g.secondary_types
     ]
@@ -442,6 +487,9 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
             "aliases": (mb.get("aliases") or [])[:10],
             "genres": mb.get("genres"),
             "wikipedia": bio.model_dump() if bio else None,
+            "genius": {"description": description, "url": profile.url}
+            if profile and description
+            else None,
             "deezer_fans": dz.get("nb_fan"),
             "picture_url": dz.get("picture_xl"),
             "studio_albums": [
@@ -458,6 +506,10 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
             ],
             "similar_artists": [
                 {"name": a.name, "mbid": a.artist_mbid} for a in similar or []
+            ]
+            or [
+                {"name": a["name"], "deezer_id": a["id"]}
+                for a in (related or {}).get("data", [])
             ],
             "links": mb.get("links"),
             "ids": {"deezer_artist": dz.get("id"), "musicbrainz_artist": mbid},

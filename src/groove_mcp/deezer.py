@@ -162,17 +162,60 @@ _BULKY_FIELDS = frozenset(
 )
 
 
+# Also dropped in lists: links derive from the ID, images are in the `*_info` tools.
+_DETAIL_FIELDS = frozenset(
+    {
+        "cover_big",
+        "link",
+        "picture_big",
+        "radio",
+        "time_add",
+        "title_short",
+        "title_version",
+    }
+)
+_NEXT_INDEX = re.compile(r"[?&]index=(\d+)")
+
+
+def _shorten(item: Any) -> Any:
+    """Keep what is needed to choose an item in a list."""
+    if not isinstance(item, dict):
+        return item
+    item = {k: v for k, v in item.items() if k not in _DETAIL_FIELDS}
+    for key in ("artist", "album", "user", "creator"):
+        if isinstance(item.get(key), dict):
+            item[key] = {
+                k: v for k, v in item[key].items() if k in ("id", "name", "title")
+            }
+    # Only the unusual values are worth mentioning.
+    for key, usual in (("readable", True), ("explicit_lyrics", False)):
+        if item.get(key) is usual:
+            del item[key]
+    if contributors := item.pop("contributors", None):
+        main = (item.get("artist") or {}).get("id")
+        if guests := [c["name"] for c in contributors if c.get("id") != main]:
+            item["contributors"] = guests
+    return item
+
+
 def slim(data: Any, keep: frozenset[str] = frozenset()) -> Any:
-    """Drop redundant or empty fields. One image size (`*_big`) is kept."""
+    """Drop redundant or empty fields, and shorten the items of lists.
+
+    One image size (`*_big`) is kept, except in lists.
+    """
     if isinstance(data, list):
-        return [slim(item, keep) for item in data]
+        return [_shorten(slim(item, keep)) for item in data]
     if not isinstance(data, dict):
         return data
-    return {
+    result = {
         key: slim(value, keep)
         for key, value in data.items()
         if (key in keep or key not in _BULKY_FIELDS) and value not in (None, "")
     }
+    if match := _NEXT_INDEX.search(str(data.get("next") or "")):
+        del result["next"]  # no tool accepts this URL
+        result["next_index"] = int(match[1])
+    return result
 
 
 def _normalize_params(params: dict | None) -> dict | None:

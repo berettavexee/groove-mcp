@@ -59,15 +59,18 @@ async def test_a_wrong_selection_does_not_leave_the_server_empty(monkeypatch):
 
 
 async def test_every_tool_is_documented_and_annotated():
-    destructive = set()
+    writing, destructive = set(), set()
     for name, tool in (await tools()).items():
         assert tool.description, name
         for argument in tool.input_schema["properties"]:
             assert f"{argument}:" in tool.description, f"{name}: {argument}"
         assert tool.output_schema is None, name
         if not tool.annotations.read_only_hint:
+            writing.add(name)
+        if tool.annotations.destructive_hint:
             destructive.add(name)
     assert destructive == {"cache_clear", "cache_clear_expired"}
+    assert writing - destructive == {"music_playlist_build"}
     assert len({spec.name for spec in REGISTRY}) == len(REGISTRY)
 
 
@@ -87,6 +90,33 @@ async def test_deezer_output_can_be_raw(api, monkeypatch):
     (text,) = await call("deezer_artist_related", artist_id=27)
 
     assert json.loads(text) == raw
+
+
+async def test_every_deezer_list_is_short(api):
+    page = {"data": [load("deezer_track")]}
+    short = {
+        "id": 3135553,
+        "title": "One More Time",
+        "duration": 320,
+        "artist": {"id": 27, "name": "Daft Punk"},
+        "album": {"id": 302127, "title": "Discovery"},
+    }
+    api.add(f"{DEEZER}/artist/27/top", page)
+    api.add(f"{DEEZER}/artist/27/radio", page)
+    api.add(f"{DEEZER}/search/track", page)
+
+    (top,) = await call("deezer_artist_top", artist_id=27)
+    (radio,) = await call("deezer_artist_radio", artist_id=27)
+    (search,) = await call("deezer_search", query="x")
+
+    for item in (
+        json.loads(top)[0],
+        json.loads(radio)["data"][0],
+        json.loads(search)["data"][0],
+    ):
+        assert short.items() <= item.items()
+        assert "link" not in item
+        assert "http" not in json.dumps(item)
 
 
 async def test_deezer_get_is_never_trimmed(api):

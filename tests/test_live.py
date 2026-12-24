@@ -5,6 +5,8 @@ Not run by default: `pytest -m live`. Failures may come from the network.
 
 import json
 import os
+import re
+from pathlib import Path
 
 import pytest
 
@@ -63,6 +65,19 @@ def network(api, monkeypatch):
 )  # fmt: skip
 async def test_live(name, arguments, expected):
     await check(name, arguments, expected)
+
+
+async def test_live_playlist():
+    result = await server.mcp.call_tool(
+        "music_playlist_build", {"artists": ["Daft Punk"], "duration_minutes": 60}
+    )
+
+    playlist = json.loads(result.content[0].text)
+    assert playlist["duration"].startswith(("57:", "58:", "59:", "1:0"))
+    assert len(playlist["tracks_per_artist"]) == 11
+    rows = Path(playlist["file"]).read_text().splitlines()[1:]
+    assert len(rows) == playlist["track_count"]
+    assert all(re.search(r",[A-Z]{2}[A-Z0-9]{10},", row) for row in rows)
 
 
 @pytest.mark.skipif(not GENIUS_TOKEN, reason="needs GENIUS_ACCESS_TOKEN")

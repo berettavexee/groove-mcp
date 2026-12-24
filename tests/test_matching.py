@@ -2,7 +2,7 @@
 
 import pytest
 
-from groove_mcp.matching import normalize, similarity, track_score
+from groove_mcp.matching import normalize, resembles, similarity, track_score
 
 
 @pytest.mark.parametrize(
@@ -41,3 +41,18 @@ def test_the_requested_version_is_preferred():
 
 def test_right_title_by_the_wrong_artist_is_a_miss():
     assert track_score("One More Time", "Daft Punk", "One More Time", "Britney") < 0.6
+
+
+@pytest.mark.parametrize(
+    ("asked", "found", "expected"),
+    [
+        ("Aisagasu", "aisagasu eye shadow", True),
+        ("The Beatles", "Beatles", True),
+        ("Metalica", "Metallica", True),
+        ("Aisagasu", "BABYMETAL", False),
+        ("SiM", "Similar Artist", False),  # whole words only
+        ("", "Anything", False),
+    ],
+)
+def test_resembles(asked, found, expected):
+    assert resembles(asked, found) is expected
