@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 from . import __version__
 from .cache import cached_items, year_ttl
 from .http import ApiClient
+from .matching import normalize
 
 MUSICBRAINZ_API_BASE = "https://musicbrainz.org/ws/2"
 USER_AGENT = f"groove-mcp/{__version__} (https://github.com/berettavexee/groove-mcp)"
@@ -29,6 +30,8 @@ _MBID_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _ISRC_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
 
 ISRCS_PER_SEARCH = 50
+ARTISTS_PER_SEARCH = 80
+NAMES_PER_SEARCH = 10
 
 RECORDING_INC = (
     "artist-credits",
@@ -120,6 +123,16 @@ class MusicBrainzArtist(MusicBrainzBase):
     aliases: list[str] | None = None
     genres: list[str] | None = None
     links: dict[str, list[str]] | None = None
+
+
+class ArtistProfile(BaseModel):
+    """What a search tells about an artist, enough to compare it with others."""
+
+    mbid: str
+    name: str
+    aliases: list[str] = []
+    country: str | None = None
+    tags: list[str] = []  # genres, but not only
 
 
 class MusicBrainzSearchResult(MusicBrainzBase):
@@ -407,6 +420,92 @@ async def search_artists(
         offset=data["offset"],
         artists=[_artist(a) for a in data.get("artists", [])],
     )
+
+
+def _profile(data: dict) -> dict:
+    # Aliases in English come first: other catalogs often use them.
+    aliases = sorted(data.get("aliases") or [], key=lambda a: a.get("locale") != "en")
+    return {
+        "mbid": data["id"],
+        "name": data["name"],
+        "aliases": [a["name"] for a in aliases],
+        "country": data.get("country"),
+        "tags": [
+            t["name"].casefold()
+            for t in data.get("tags") or []
+            if (t.get("count") or 0) > 0
+        ],
+    }
+
+
+async def _search_profiles(query: str) -> list[dict]:
+    data = await _api.get(
+        "/artist",
+        {"fmt": "json", "query": query, "limit": 100},
+        cache=False,  # each profile has its own entry
+    )
+    return [_profile(a) for a in data.get("artists") or []]
+
+
+def _profile_ttl(profile: dict | None) -> int:
+    return (30 if profile else 7) * 86400
+
+
+async def get_artist_profiles(mbids: Iterable[str]) -> dict[str, ArtistProfile]:
+    """Names, country and tags of many artists, with a request for every 80."""
+
+    async def fetch(ids: list[str]) -> dict[str, dict | None]:
+        found: dict[str, dict | None] = dict.fromkeys(ids)  # some were merged
+        for start in range(0, len(ids), ARTISTS_PER_SEARCH):
+            batch = " OR ".join(ids[start : start + ARTISTS_PER_SEARCH])
+            found |= {p["mbid"]: p for p in await _search_profiles(f"arid:({batch})")}
+        return found
+
+    profiles, _ = await cached_items(
+        "musicbrainz", "/artist-profile", mbids, fetch, ttl=_profile_ttl
+    )
+    return {k: ArtistProfile(**p) for k, p in profiles.items() if p}
+
+
+async def find_artist_profiles(names: Iterable[str]) -> dict[str, ArtistProfile]:
+    """The artists with these exact names, with a request for every 10.
+
+    Among homonyms, the one with the most tags is the most famous.
+    """
+
+    async def fetch(wanted: list[str]) -> dict[str, dict | None]:
+        found: dict[str, dict | None] = dict.fromkeys(wanted)
+        for start in range(0, len(wanted), NAMES_PER_SEARCH):
+            batch = wanted[start : start + NAMES_PER_SEARCH]
+            quoted = ['"' + re.sub(r'[\\"]', " ", n).strip() + '"' for n in batch]
+            profiles = await _search_profiles(
+                " OR ".join(f"artist:{q} OR alias:{q}" for q in quoted)
+            )
+            for name in batch:
+                homonyms = [
+                    p
+                    for p in profiles
+                    if normalize(name) in map(normalize, (p["name"], *p["aliases"]))
+                ]
+                if homonyms:
+                    found[name] = max(homonyms, key=lambda p: len(p["tags"]))
+                elif len(profiles) >= 100:  # it may be further in the results
+                    del found[name]
+        return found
+
+    profiles, _ = await cached_items(
+        "musicbrainz", "/artist-named", names, fetch, ttl=_profile_ttl
+    )
+    return {k: ArtistProfile(**p) for k, p in profiles.items() if p}
+
+
+async def search_artists_by_genre(
+    genres: Iterable[str], country: str
+) -> list[ArtistProfile]:
+    """Artists of a country with at least one of these genres, 100 at most."""
+    tags = " OR ".join('"' + g.replace('"', " ") + '"' for g in sorted(genres))
+    data = await _search("artist", f"tag:({tags}) AND country:{country}", 100, 0)
+    return [ArtistProfile(**_profile(a)) for a in data.get("artists") or []]
 
 
 async def get_recording(

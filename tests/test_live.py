@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from groove_mcp import genius, http, itunes, server
+from groove_mcp import genius, http, itunes, server, similar
 from groove_mcp.config import settings
 
 pytestmark = pytest.mark.live
@@ -100,6 +100,14 @@ async def test_live_playlist_of_a_style():
     playlist = json.loads(result.content[0].text)
     assert playlist["duration"].startswith(("57:", "58:", "59:", "1:0"))
     assert "Miki Matsubara" in " ".join(playlist["tracks"])
+
+
+async def test_live_similar_artists():
+    found = await similar.find_similar_artists({969: "X JAPAN"}, set(), 12)
+
+    names = {a["name"].casefold() for a in found}
+    assert {"luna sea", "versailles"} <= names
+    assert not {"metallica", "the beatles"} & names
 
 
 async def test_live_release_years():

@@ -42,6 +42,11 @@ result. It works in three ways, which can be combined:
   put there. When there are too few, words such as "music" are left out of the name,
   and `notes` tells which name was used.
 
+Similar artists come from open data. ListenBrainz knows which artists are played in the
+same sessions, and MusicBrainz knows their genres: the most famous artists do not come
+first for everyone, and those with nothing in common are left out. Deezer answers for
+the artists that ListenBrainz hardly knows, or when these services are down.
+
 With a `duration_minutes`, a list of songs that is too long is shortened: those out of
 the period go first, then the last ones, and `left_out` lists them. Without it, every
 song is kept.
@@ -89,7 +94,8 @@ even for old releases. ListenBrainz "playing now" and recent listens are never c
 Data that never changes is cached for each track, whatever the request it came from:
 original release years for 90 days (7 days when they are unknown), ISRCs and Deezer
 dates for 30 days. A new playlist only asks for the tracks never seen before. The public
-playlists that describe a style are cached for 7 days.
+playlists that describe a style are cached for 7 days, and what is known of similar
+artists for 30 days.
 
 Expired entries are kept for 90 days as a fallback: when an API is down, they are
 served with a warning.

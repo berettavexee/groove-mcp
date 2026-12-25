@@ -11,10 +11,12 @@ API docs: https://listenbrainz.readthedocs.io/
 """
 
 import asyncio
+from collections.abc import Iterable
 from urllib.parse import quote
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from .cache import cached_items
 from .config import settings
 from .http import ApiClient
 from .matching import track_score
@@ -29,6 +31,7 @@ SIMILARITY_ALGORITHM = (
     "_filter_True_skip_30"
 )
 MAX_RESULTS = 100
+MONTH = 30 * 86400
 MIN_MATCH_SCORE = 0.6
 
 
@@ -264,9 +267,27 @@ async def get_similar_artists(
     data = await _labs.get(
         "/similar-artists/json",
         {"artist_mbids": mbid, "algorithm": SIMILARITY_ALGORITHM},
+        ttl=MONTH,
     )
     others = [a for a in data or [] if a.get("artist_mbid") != mbid]
     return [ListenBrainzSimilarArtist(**a) for a in others[: _count(limit)]]
+
+
+async def get_listeners(artist_mbids: Iterable[str]) -> dict[str, int]:
+    """Number of ListenBrainz users who played each artist, in a single request.
+
+    An artist is only missing when ListenBrainz does not answer.
+    """
+
+    async def fetch(mbids: list[str]) -> dict[str, int]:
+        data = await _api.post("/popularity/artist", {"artist_mbids": mbids})
+        counts = {a["artist_mbid"]: a.get("total_user_count") for a in data or []}
+        return {mbid: counts.get(mbid) or 0 for mbid in mbids}
+
+    listeners, _ = await cached_items(
+        "listenbrainz", "/listeners", artist_mbids, fetch, ttl=lambda _: MONTH
+    )
+    return listeners
 
 
 # --- Metadata lookup ---

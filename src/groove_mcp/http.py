@@ -127,18 +127,23 @@ class ApiClient:
             return await fetch()
         return await cached_get(self.service, path, params, fetch, ttl=ttl)
 
+    async def post(self, path: str, body: Any) -> Any:
+        """Read a JSON document that is requested with a POST, without the cache."""
+        return await self._request(f"{self.base_url}{path}", {}, None, None, body)
+
     async def _request(
         self,
         url: str,
         params: dict[str, Any],
         check: Callable[[Any], None] | None,
         not_found: str | None,
+        body: Any = None,
     ) -> Any:
         deadline = time.monotonic() + RETRY_BUDGET
         for attempt in range(1, MAX_INVITED_ATTEMPTS + 1):
             await self._throttle()
             try:
-                return await self._send(url, params, check, not_found)
+                return await self._send(url, params, check, not_found, body)
             except GrooveError as exc:
                 invited = getattr(exc, "retry_after", 0.0)
                 delay = invited or 2.0 ** (attempt - 1)
@@ -155,14 +160,17 @@ class ApiClient:
         params: dict[str, Any],
         check: Callable[[Any], None] | None,
         not_found: str | None,
+        body: Any = None,
     ) -> Any:
         headers = {"User-Agent": settings.http_user_agent or self._user_agent}
         if self._headers:
             headers.update(self._headers())
         try:
-            resp = await _shared_client().get(
+            resp = await _shared_client().request(
+                "GET" if body is None else "POST",
                 url,
                 params=params or None,
+                json=body,
                 headers=headers,
                 follow_redirects=self._follow_redirects,
             )

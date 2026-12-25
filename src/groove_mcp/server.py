@@ -147,9 +147,8 @@ async def music_playlist_build(
         duration_minutes: Duration to reach (10-600), 120 by default. If `tracks` are
             longer, those out of the period then the last ones are in `left_out`:
             give some spare songs at the end. By default, all of them are kept.
-        similar: Number of artists similar to `artists` to add, chosen by Deezer
-            (0-30). By default 10, or 0 with a `style`. Use 0 when `artists` is
-            already the complete list.
+        similar: Number of artists similar to `artists` to add (0-30). By default
+            10, or 0 with a `style`. Use 0 when `artists` is already the complete list.
         favorites: Artists given twice as many tracks as the others. By default,
             `artists` are favored over the similar ones.
         exclude: Names of the artists to leave out.

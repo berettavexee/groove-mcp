@@ -16,6 +16,12 @@ ITUNES = "https://itunes.apple.com/search"
 NAMES = {1: "Alpha", 2: "Bravo", 3: "Charlie", 4: "Delta"}
 
 
+@pytest.fixture(autouse=True)
+def unknown_to_musicbrainz(api):
+    """Similar artists come from Deezer; see test_similar.py for the others."""
+    api.add("https://musicbrainz.org/ws/2/artist", {"artists": []})
+
+
 def track(artist_id, number, title=None, duration=240, **extra):
     return {
         "id": artist_id * 1000 + number,

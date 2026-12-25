@@ -18,6 +18,7 @@ from .errors import GrooveError, NotFoundError
 from .matching import Song, is_named, normalize, simpler_name
 from .music import find_deezer_artist, search_deezer_track
 from .output import prune
+from .similar import find_similar_artists
 from .versions import (
     has_version,
     is_imitation,
@@ -125,25 +126,6 @@ def _arrange(
         counts[i] += 1
         previous = i
     return chosen
-
-
-async def _related(artist_ids: list[int], excluded: set[str], count: int) -> list[dict]:
-    """Similar artists, first those close to several of the given ones."""
-    if not count:
-        return []
-    answers = await asyncio.gather(
-        *(deezer.get_artist_related(i, CANDIDATES) for i in artist_ids),
-        return_exceptions=True,
-    )
-    scores: Counter[int] = Counter()
-    found = {}
-    for artists in _successes(answers):
-        for rank, artist in enumerate(artists["data"], 1):
-            if artist["id"] in artist_ids or normalize(artist["name"]) in excluded:
-                continue
-            found[artist["id"]] = artist
-            scores[artist["id"]] += 1 / rank
-    return [found[i] for i, _ in scores.most_common(count)]
 
 
 def _successes(answers: list) -> list:
@@ -374,12 +356,15 @@ async def _pools(
     if not names:
         raise ValueError("Every artist is excluded")
     weights: dict[int, int] = {}
+    found_names: dict[int, str] = {}
     for name, artist in (await _find_all(names, _find_artist, missing)).items():
         weight = 2 if normalize(name) in favored else 1
         weights[artist["id"]] = max(weight, weights.get(artist["id"], 1))
+        found_names[artist["id"]] = artist["name"]
     if not weights:
         return []
-    for artist in await _related(list(weights), excluded, max(0, min(similar, 30))):
+    count = max(0, min(similar, 30))
+    for artist in await find_similar_artists(found_names, excluded, count):
         weights[artist["id"]] = 1
 
     tops = await asyncio.gather(
