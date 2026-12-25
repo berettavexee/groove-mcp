@@ -177,7 +177,8 @@ paths—use `index` for pagination.
 
 ### ListenBrainz (free, open source — MetaBrainz Foundation)
 - `listenbrainz_similar_artists` — Artists played in the same sessions
-- `listenbrainz_artist_top_recordings` — Most listened recordings of an artist
+- `listenbrainz_artist_top_recordings` — Most listened recordings of an artist (needs a
+  free token since ListenBrainz protects itself from scrapers)
 - `listenbrainz_user_stats` — Totals and all-time tops for a user
 - `listenbrainz_user_top_artists` / `listenbrainz_user_top_tracks` — User's top by time range
 - `listenbrainz_user_playing_now` / `listenbrainz_user_recent_listens` — Live activity

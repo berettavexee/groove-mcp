@@ -830,6 +830,8 @@ async def listenbrainz_similar_artists(artist_mbid: str, limit: int = 10):
 async def listenbrainz_artist_top_recordings(artist_mbid: str, limit: int = 10):
     """Get an artist's most listened recordings, with listen and listener counts.
 
+    Needs LISTENBRAINZ_TOKEN.
+
     Args:
         artist_mbid: MusicBrainz artist ID (UUID).
         limit: Maximum number of recordings (max 100).

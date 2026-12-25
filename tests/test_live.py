@@ -22,6 +22,7 @@ RELEASE_GROUP = "48117b90-a16e-34ca-a514-19c702df1158"
 REAL_BUILD_CLIENT = http._build_client
 REAL_SLEEP = http._sleep
 GENIUS_TOKEN = settings.genius_access_token
+LISTENBRAINZ_TOKEN = settings.listenbrainz_token
 
 
 @pytest.fixture(autouse=True)
@@ -32,6 +33,7 @@ def network(api, monkeypatch):
     monkeypatch.setattr(
         settings, "http_user_agent", os.environ.get("HTTP_USER_AGENT", "")
     )
+    monkeypatch.setattr(settings, "listenbrainz_token", LISTENBRAINZ_TOKEN)
 
 
 @pytest.mark.parametrize(
@@ -50,8 +52,13 @@ def network(api, monkeypatch):
         ("itunes_search_albums", {"query": "Daft Punk Discovery"}, ["Discovery"]),
         ("listenbrainz_sitewide_top_tracks", {"limit": 3}, ["recording_name"]),
         ("listenbrainz_similar_artists", {"artist_mbid": ARTIST}, ["artist_mbid"]),
-        ("listenbrainz_artist_top_recordings", {"artist_mbid": ARTIST},
-         ["listen_count"]),
+        pytest.param(
+            "listenbrainz_artist_top_recordings", {"artist_mbid": ARTIST},
+            ["listen_count"],
+            marks=pytest.mark.skipif(
+                not LISTENBRAINZ_TOKEN, reason="needs LISTENBRAINZ_TOKEN"
+            ),
+        ),
         ("listenbrainz_metadata_lookup",
          {"recording_name": "One More Time", "artist_name": "Daft Punk"},
          ["GBDUW0000053"]),
