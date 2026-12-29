@@ -12,9 +12,10 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from pathlib import Path
 
-from . import deezer, genius, itunes, musicbrainz
+from . import deezer, genius, http, itunes, musicbrainz
 from .config import music_dir, settings
 from .errors import GrooveError, NotFoundError
+from .http import time_limit
 from .matching import Song, is_named, normalize, simpler_name
 from .music import find_deezer_artist, search_deezer_track
 from .output import prune
@@ -24,8 +25,11 @@ from .versions import (
     is_imitation,
     is_long,
     is_other_version,
+    is_remake,
+    is_shorter_twin,
     is_unofficial_edit,
     preference,
+    song_key,
     version_rank,
     without_version,
 )
@@ -33,7 +37,9 @@ from .versions import (
 CANDIDATES = 50  # top tracks considered per artist
 MAX_LISTED = 200  # tracks asked for by name
 MIN_SECONDS, MAX_SECONDS = 60, 600  # neither interludes nor whole concerts
-DATING_SECONDS = 30.0  # MCP clients often give up after a minute
+BUILD_SECONDS = 45.0  # MCP clients often give up after a minute
+MIN_DATING_SECONDS = 15.0  # however long it took to find the artists
+ROUND_SECONDS = 5.0  # with less time left, nothing more can be dated
 LOOKAHEAD = 40  # tracks dated in advance, among artists out of the period
 SPARE_RATIO = 1.5  # duration dated, compared to the duration needed
 DEFAULT_MINUTES = 120
@@ -50,7 +56,13 @@ _ALTERNATE_TITLE = re.compile(rf"(?:[(\[]|\s[-–—]\s)[^)\]]*{_ALTERNATE}", re
 # Popular tracks are those of the moment: in December, half of them for some artists.
 _CHRISTMAS = re.compile(
     r"\b(?:christmas|x-?mas|noël|santa claus|navidad|weihnacht\w*|jingle bells?|"
-    r"winter wonderland|let it snow)\b|クリスマス",
+    r"winter wonderland|let it snow|jingle bell|sleigh ride|silver bells|mistletoe|"
+    r"santa (?:baby|tell me)|santa(?:'s| is) coming|(?:dear|hey|hello) santa|"
+    r"little drummer boy|frosty the snowman|deck the halls|carol of the bells|"
+    r"mon beau sapin|vive le vent|minuit,? chr[eé]tiens?|douce nuit|"
+    r"stille nacht|o tannenbaum|noche de paz)\b|"
+    # Other songs have these words: "White Silent Night".
+    r"(?:^|/ )(?:silent|o,? holy) night\b|クリスマス",
     re.I,
 )
 _REISSUE = re.compile(
@@ -77,6 +89,13 @@ def _playable(tracks: list[dict], artist_id: int) -> list[dict]:
 
     Among several versions of a track, the most usual one is kept.
     """
+
+    def order(track: dict) -> tuple[float, float]:
+        distance, unpopularity = preference(track)
+        if is_remake(track["title"]):  # as far from the original as a remix
+            distance = max(distance, 2)
+        return distance, unpopularity
+
     kept: dict[str, dict] = {}
     for track in tracks:
         album = (track.get("album") or {}).get("title") or ""
@@ -91,8 +110,8 @@ def _playable(tracks: list[dict], artist_id: int) -> list[dict]:
             and not _LIVE_ALBUM.search(album)
             and not _CHRISTMAS.search(f"{track['title']} / {album}")
         ):
-            name = normalize(track["title"])
-            if name not in kept or preference(track) < preference(kept[name]):
+            name = song_key(track["title"])
+            if name not in kept or order(track) < order(kept[name]):
                 kept[name] = track  # at the place of the first version
     return list(kept.values())
 
@@ -214,6 +233,7 @@ class _Dates:
     """
 
     def __init__(self, since: int | None, until: int | None) -> None:
+        self._deadline = http.clock() + BUILD_SECONDS
         self.since = since or 0
         self.until = until or 9999
         self.requested = bool(since or until)
@@ -222,6 +242,16 @@ class _Dates:
         self.years: dict[int, int | None] = {}
         self.veterans: set[int] = set()  # artists with albums older than the period
 
+    def begin(self) -> None:
+        """Ensure that there is some time to date tracks, even after a slow start."""
+        self._deadline = max(self._deadline, http.clock() + MIN_DATING_SECONDS)
+
+    def _time_left(self) -> float:
+        return self._deadline - http.clock()
+
+    def is_late(self) -> bool:
+        return self._time_left() < ROUND_SECONDS
+
     def allows(self, track: dict) -> bool:
         """Whether a track is in the period, or may be when it is not dated yet."""
         if track["id"] not in self.years:
@@ -229,15 +259,22 @@ class _Dates:
         return self.since <= (self.years[track["id"]] or -1) <= self.until
 
     async def load(self, tracks: list[dict]) -> None:
-        tracks = [t for t in tracks if t["id"] not in self.years]
+        """Date tracks, or only some of them when there is no time left."""
+        with time_limit(self._time_left()):
+            await self._load([t for t in tracks if t["id"] not in self.years])
+
+    async def _load(self, tracks: list[dict]) -> None:
         found = await deezer.get_identities(t["id"] for t in tracks)
+        if self.is_late():
+            tracks = [t for t in tracks if t["id"] in found]
         nothing = {"isrc": "", "year": None}
         identities = {t["id"]: found.get(t["id"], nothing) for t in tracks}
         by_isrc: dict[str, int | None] = {}
         if not self.approximate:  # else it is down: do not wait for it again
-            by_isrc, answered = await musicbrainz.get_release_years(
-                i["isrc"] for i in identities.values()
-            )
+            with time_limit(self._time_left() / 2):  # the others need time too
+                by_isrc, answered = await musicbrainz.get_release_years(
+                    i["isrc"] for i in identities.values()
+                )
             self.approximate = not answered
 
         def is_unsafe(track: dict) -> bool:
@@ -392,7 +429,7 @@ async def _usual_version(track: dict) -> dict:
         found["artist"]["id"] == artist["id"]
         and normalize(without_version(found["title"])) == normalize(title)
         and _playable([found], artist["id"])
-        and preference(found) < preference(track)
+        and (preference(found) < preference(track) or is_shorter_twin(found, track))
     )
     return found if is_better else track
 
@@ -471,7 +508,7 @@ async def _fill(
     Dating a track is slow, so only the chosen ones are: those out of the period are
     replaced, until all fit.
     """
-    deadline = time.monotonic() + DATING_SECONDS
+    dates.begin()
     pools = await dates.without_old([p for p in pools if p[1]])
     sizes = [len(pool) for _, pool in pools]
     ahead = LOOKAHEAD // max(1, len(pools))
@@ -520,8 +557,10 @@ async def _fill(
             return tracks, "Not enough tracks: add artists" if exhausted else ""
         if late:
             # What was found so far is in the cache: the next call goes further.
-            tracks = [t for t in tracks if t["id"] in dates.years]
-            return tracks, "Dating tracks takes long: ask again to get more"
+            pools = [
+                (w, [t for t in pool if t["id"] in dates.years]) for w, pool in pools
+            ]
+            return arrange(1), "Dating tracks takes long: ask again to get more"
         # Many tracks are dated by a single request: provide for some replacements.
         undated = [t for t in arrange(SPARE_RATIO) if t["id"] not in dates.years]
         for size, (_, pool) in zip(sizes, pools, strict=True):
@@ -529,7 +568,7 @@ async def _fill(
                 undated += [t for t in pool if t["id"] not in dates.years][:ahead]
         await dates.load(list({t["id"]: t for t in undated}.values()))
         pools = [(w, [t for t in pool if dates.allows(t)]) for w, pool in pools]
-        late = time.monotonic() > deadline
+        late = dates.is_late()
 
 
 def _clean(names: list[str] | None) -> list[str]:
@@ -575,8 +614,11 @@ async def build(
     found = await _find_all(listed, _find_track, missing)
     chosen = list({t["id"]: t for t in found.values()}.values())
     if dates.requested:
+        dates.begin()
         await dates.load(chosen)
-    already = {(t["artist"]["id"], normalize(t["title"])) for t in chosen}
+        if any(t["id"] not in dates.years for t in chosen):
+            notes.append("Some tracks are not dated yet: ask again to check them")
+    already = {(t["artist"]["id"], song_key(t["title"])) for t in chosen}
     left_out = []
     if chosen and duration_minutes is not None:
         # Those out of the period are the first to go, then the last ones.
@@ -623,7 +665,7 @@ async def build(
                 [
                     t
                     for t in pool
-                    if (t["artist"]["id"], normalize(t["title"])) not in already
+                    if (t["artist"]["id"], song_key(t["title"])) not in already
                 ],
             )
             for weight, pool in pools

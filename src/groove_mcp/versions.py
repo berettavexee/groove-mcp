@@ -7,10 +7,13 @@ Catalogs have dozens of versions of the same hit: "Song", "Song (Radio Edit)", "
 import re
 import unicodedata
 
-from .matching import words
+from .matching import normalize, words
 
 LONG_SECONDS = 300  # beyond, there is often a shorter version made for the radio
 SHORT_BONUS = 1.1  # which is preferred when it is almost as popular
+# A version with the same title, this much shorter and this popular, is the usual one.
+TWIN_LENGTH = 0.7
+TWIN_POPULARITY = 0.6
 
 # What is between brackets, or after a dash.
 _PART = re.compile(
@@ -49,6 +52,7 @@ _IMITATION = re.compile(
 )
 _IMITATION_ALBUM = re.compile(r"カラオケ|オルゴール")
 _YEAR = re.compile(r"(?:19|20)\d\d")
+_REMAKE = re.compile(r"(?<=\w) (?:(?:19|20)\d\d|2k\d\d)$")
 _DERIVED_ALBUM = re.compile(
     r"\b(?:remix(?:es|ed)?|mixes|rework\w*|re-?recorded|karaoke|tribute|covers|"
     r"sped up)\b",
@@ -83,6 +87,20 @@ def without_version(title: str) -> str:
     for match, _ in reversed(_parts(title)):
         title = title[: match.start()] + title[match.end() :]
     return title.strip() or original
+
+
+def song_key(title: str) -> str:
+    """What the titles of all the versions of a song have in common.
+
+    "Luvstruck 2010" is a new version of "Luvstruck". This only makes sense among the
+    songs of an artist: "Disco 2000" is not the "Disco" of someone else.
+    """
+    return _REMAKE.sub("", normalize(without_version(title)))
+
+
+def is_remake(title: str) -> bool:
+    """Whether a title ends with a year, like the new versions of old hits."""
+    return bool(_REMAKE.search(normalize(without_version(title))))
 
 
 def _version_words(title: str) -> set[str]:
@@ -168,3 +186,20 @@ def is_other_version(track: dict, asked: str) -> bool:
 
 def is_long(track: dict) -> bool:
     return (track.get("duration") or 0) > LONG_SECONDS
+
+
+def is_shorter_twin(track: dict, long: dict) -> bool:
+    """Whether a track shows that a long one is an extended mix that does not say so.
+
+    The short one has the very same title. Otherwise, as with "Purple Rain (7" Single
+    Edit)", the long one is the original.
+    """
+    return (
+        is_long(long)
+        and (track.get("duration") or 0) <= TWIN_LENGTH * long["duration"]
+        and (track.get("rank") or 0) >= TWIN_POPULARITY * (long.get("rank") or 0)
+        and track["artist"]["id"] == long["artist"]["id"]
+        and words(track["title"]) == words(long["title"])
+        and version_rank(track["title"], (track.get("album") or {}).get("title") or "")
+        <= version_rank(long["title"], (long.get("album") or {}).get("title") or "")
+    )

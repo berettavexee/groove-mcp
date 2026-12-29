@@ -32,6 +32,7 @@ result. It works in three ways, which can be combined:
   the tool finds each one, checks that it is available, and keeps the order. Between
   versions, it takes the original or its radio edit, whichever is the most popular,
   unless you name another one: "Fragma - Toca's Miracle (2008 Inpetto Radio Mix)".
+  A very long version gives way to a much shorter one that has the very same title.
   When there is only a remix, a live version or an excerpt, `notes` says so. Songs of an
   artist are also searched under the name of a band, e.g. "Bob Marley & The Wailers".
 - **By artists** (`artists`): the tool picks popular tracks up to the duration you want,
@@ -57,6 +58,10 @@ The doubtful ones are checked with Genius (with a token), then iTunes (20 per mi
 most). Songs asked for by name are kept even out of the period, and listed. Otherwise,
 an old artist's track that nobody could date is replaced, rather than taking a reissue
 for a new song.
+
+As many clients give up after a minute, dating stops after about 45 seconds. The playlist
+then has the tracks dated so far, and `notes` says to ask again if there are too few: what
+was found is in the cache, so the next call goes further.
 
 The CSV file has the ISRC of each track, and can be imported into a streaming account
 with services such as TuneMyMusic or Soundiiz. It is written to your music folder

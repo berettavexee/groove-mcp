@@ -131,6 +131,7 @@ async def test_unwanted_tracks_are_skipped(api):
         track(1, 13, "Snow", album={"id": 3, "title": "Alpha Christmas"}),
         track(1, 14, "Third (DJ Zed Edit)"),
         track(1, 15, "Fourth (Radio Edit)"),
+        track(1, 16, "Santa Baby", album={"id": 4, "title": "Joy to the World"}),
     ]})  # fmt: skip
 
     result = await playlist.build(
@@ -504,8 +505,9 @@ async def test_reissues_of_old_artists_are_not_trusted(catalog, musicbrainz_is_d
     assert itunes[0].startswith("Alpha")  # the most doubtful ones come first
 
 
-async def test_dating_has_a_time_limit(catalog, monkeypatch):
-    monkeypatch.setattr(playlist, "DATING_SECONDS", -1)
+async def test_dating_has_a_time_limit(catalog):
+    """No other round begins when the first one took all the time."""
+    catalog.seconds[MB] = 42
     catalog.add(MB, mb_answer(dict.fromkeys(range(1000, 1004), 1985)))
 
     result = await playlist.build(
@@ -514,6 +516,58 @@ async def test_dating_has_a_time_limit(catalog, monkeypatch):
 
     assert "ask again" in result["notes"][0]
     assert result["track_count"] == 2
+    assert catalog.urls().count(MB) == 1
+
+
+async def test_what_was_dated_in_time_is_used(catalog):
+    """Requests stop at the limit, but not all is lost."""
+    for n in range(20):
+        catalog.seconds[f"{DEEZER}/track/{1000 + n}"] = 10
+
+    async def build():
+        return await playlist.build(
+            artists=["Alpha"], similar=0, duration_minutes=40, since=2000, save=False
+        )
+
+    catalog.add(MB, mb_answer({}))
+    first = await build()
+    dated = [u for u in catalog.urls() if "/track/" in u]
+    second = await build()
+
+    assert 45 <= catalog.elapsed <= 100  # both of them
+    assert "ask again" in first["notes"][0]
+    assert first["track_count"] == len(dated) == 5
+    # The second one goes further, without asking again for the same tracks.
+    assert second["track_count"] > first["track_count"]
+    dated = [u for u in catalog.urls() if "/track/" in u]
+    assert len(dated) == len(set(dated))
+
+
+async def test_a_saturated_musicbrainz_leaves_time_for_the_others(songs):
+    songs.seconds[MB] = 8
+    songs.add(MB, status=503)
+    songs.add(f"{DEEZER}/track/1001", details(1001, 2022))
+    songs._routes[ITUNES].clear()
+    songs.add(ITUNES, itunes_answer(("Alpha", "First", 2009)))
+
+    result = await playlist.build(tracks=["Alpha - First"], since=2006, save=False)
+
+    assert result["tracks"] == ["Alpha - First (4:00, 2009)"]
+    assert songs.elapsed < 45
+
+
+async def test_named_tracks_that_are_not_dated_in_time(songs):
+    songs.seconds[f"{DEEZER}/track/1001"] = 50
+    songs.add(f"{DEEZER}/track/1001", details(1001))
+    songs.add(f"{DEEZER}/track/2001", details(2001))
+    songs.add(MB, mb_answer({}))
+
+    result = await playlist.build(
+        tracks=["Alpha - First", "Bravo - Second"], since=2006, save=False
+    )
+
+    assert result["track_count"] == 2
+    assert "not dated yet" in result["notes"][0]
 
 
 async def test_replacements_come_from_other_artists(catalog):
@@ -764,6 +818,43 @@ async def test_the_popular_version_of_an_artist_is_kept(api):
     result = await playlist.build(artists=["Alpha"], similar=0, save=False)
 
     assert result["tracks"] == ["Alpha - Hit (4:00)", "Alpha - Anthem (4:00)"]
+
+
+async def test_a_song_is_not_repeated_with_another_year(api):
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Alpha"}]})
+    api.add(f"{DEEZER}/artist/1/top", sample(
+        track(1, 1, "Hit 2005 (Someone 2005 Radio Mix)", rank=900),
+        track(1, 2, "Anthem", rank=800),
+        track(1, 3, "Hit", rank=700),
+        track(1, 4, "Hit 2010 (Someone Revixed)", rank=600),
+        track(1, 5, "Hit - Remastered 2009", rank=500),
+        track(1, 6, "1999", rank=400),
+        track(1, 7, "2000", rank=300),
+    ))  # fmt: skip
+
+    result = await playlist.build(artists=["Alpha"], similar=0, save=False)
+
+    assert result["tracks"] == [
+        "Alpha - Hit (4:00)",
+        "Alpha - Anthem (4:00)",
+        "Alpha - 1999 (4:00)",
+        "Alpha - 2000 (4:00)",
+    ]
+
+
+async def test_an_extended_mix_that_does_not_say_so_is_replaced(api):
+    long = track(1, 1, "Hit", duration=480, rank=900)
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Alpha"}]})
+    api.add(f"{DEEZER}/artist/1/top", sample(long))
+    api.add(
+        f"{DEEZER}/search/track",
+        sample(long, track(1, 2, "Hit", duration=240, rank=700)),
+    )
+
+    by_artist = await playlist.build(artists=["Alpha"], similar=0, save=False)
+    by_name = await playlist.build(tracks=["Alpha - Hit"], save=False)
+
+    assert by_artist["tracks"] == by_name["tracks"] == ["Alpha - Hit (4:00)"]
 
 
 async def test_unusual_versions_are_replaced(api):

@@ -31,7 +31,13 @@ from .matching import (
 )
 from .musicbrainz import credit_name
 from .output import prune
-from .versions import is_imitation, is_other_version, preference, without_version
+from .versions import (
+    is_imitation,
+    is_other_version,
+    is_shorter_twin,
+    preference,
+    without_version,
+)
 
 T = TypeVar("T")
 
@@ -129,7 +135,14 @@ def _choose_track(tracks: list[dict], title: str, artist: str | None) -> dict | 
     best = max(map(score, tracks), default=0)
     if best < MIN_SCORE:
         return None
-    return min((t for t in tracks if score(t) > best - 0.01), key=rank)
+    versions = sorted((t for t in tracks if score(t) > best - 0.01), key=rank)
+    usual = versions[0]
+    twins = (
+        t
+        for t in versions
+        if t.get("readable") is not False and is_shorter_twin(t, usual)
+    )
+    return next(twins, usual)
 
 
 async def search_deezer_track(title: str, artist: str | None) -> dict:

@@ -6,8 +6,11 @@ from groove_mcp.versions import (
     has_version,
     is_imitation,
     is_other_version,
+    is_remake,
+    is_shorter_twin,
     is_unofficial_edit,
     preference,
+    song_key,
     version_rank,
     without_version,
 )
@@ -157,3 +160,38 @@ def test_the_full_song_is_preferred_to_its_excerpt():
     assert min(versions, key=preference)["title"] == "Song"
     asked = min(versions, key=lambda v: preference(v, "Song (TV Size)"))
     assert asked["title"] == "Song (TV Size)"
+
+
+@pytest.mark.parametrize(
+    ("title", "key", "remake"),
+    [
+        ("Luvstruck", "luvstruck", False),
+        ("Luvstruck 2005 (Klubbheads 2005 Radio Mix)", "luvstruck", True),
+        ("Luvstruck 2010 (Marco V Revixed)", "luvstruck", True),
+        ("Lost In Love 2K17 (Julien Creance Radio Edit)", "lost in love", True),
+        ("Come Together - Remastered 2009", "come together", False),
+        ("1999", "1999", False),
+        ("Summer of 69", "summer of 69", False),
+    ],
+)
+def test_song_key(title, key, remake):
+    assert song_key(title) == key
+    assert is_remake(title) is remake
+
+
+@pytest.mark.parametrize(
+    ("long", "short", "expected"),
+    [
+        # Durations and ranks of Deezer
+        (("Turn the Tide", 8, 522), ("Turn the Tide", 4.1, 393), True),
+        (("Purple Rain", 8.7, 959), ('Purple Rain (7" Single Edit)', 4.1, 800), False),
+        (("One", 7.4, 776), ("One", 4, 200), False),  # hardly anyone plays it
+        (("One", 7.4, 776), ("One", 6, 700), False),  # hardly shorter
+        (("One", 4.5, 776), ("One", 3, 700), False),  # not long
+    ],
+)
+def test_is_shorter_twin(long, short, expected):
+    long, short = (version(*v) | {"artist": {"id": 1}} for v in (long, short))
+
+    assert is_shorter_twin(short, long) is expected
+    assert not is_shorter_twin(short | {"artist": {"id": 2}}, long)

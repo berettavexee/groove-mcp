@@ -1,12 +1,19 @@
 """Tests for the shared HTTP layer."""
 
+import asyncio
+
 import httpx
 import pytest
 
 from groove_mcp.cache import collect_stale_notes, get_cache
 from groove_mcp.config import settings
 from groove_mcp.errors import GrooveError, NotFoundError, UpstreamUnavailableError
-from groove_mcp.http import MAX_ATTEMPTS, MAX_INVITED_ATTEMPTS, ApiClient
+from groove_mcp.http import (
+    MAX_ATTEMPTS,
+    MAX_INVITED_ATTEMPTS,
+    ApiClient,
+    time_limit,
+)
 
 URL = "https://api.example/item"
 
@@ -67,6 +74,48 @@ async def test_retries_stop_when_the_time_is_up(api, client, monkeypatch):
     with pytest.raises(UpstreamUnavailableError):
         await client.get("/item")
     assert len(api.requests) == 1
+
+
+async def test_a_time_limit_keeps_what_was_answered(api, client):
+    api.add(URL, {"a": 1})
+    api.add("https://api.example/other", {"b": 2})
+    api.seconds[URL] = 6
+
+    with time_limit(5):
+        assert await client.get("/item") == {"a": 1}
+        with pytest.raises(UpstreamUnavailableError, match="No time left"):
+            await client.get("/other")
+        assert await client.get("/item") == {"a": 1}  # from the cache
+
+    assert await client.get("/other") == {"b": 2}
+    assert len(api.requests) == 2
+
+
+async def test_a_time_limit_does_not_wait_for_a_slot_or_a_retry(api):
+    client = ApiClient("test", "Example", "https://api.example", min_interval=20)
+    api.add(URL, status=503, headers={"Retry-After": "8"})
+
+    with time_limit(5), time_limit(60):  # the shortest one applies
+        for _ in range(2):
+            with pytest.raises(UpstreamUnavailableError):
+                await client.get("/item")
+
+    assert len(api.requests) == 1
+    assert api.sleeps == []
+
+
+async def test_a_time_limit_stops_a_request_that_lasts(monkeypatch, client):
+    async def answer(_):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(
+        "groove_mcp.http._build_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(answer)),
+    )
+
+    with time_limit(0.05):
+        with pytest.raises(UpstreamUnavailableError, match="Example timed out"):
+            await client.get("/item")
 
 
 @pytest.mark.parametrize(

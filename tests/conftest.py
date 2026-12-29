@@ -1,6 +1,8 @@
 """Shared fixtures: no test may touch the network or the real cache."""
 
 import json
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,8 @@ class FakeApi:
         self._routes: dict[str, list[httpx.Response | Exception]] = {}
         self.requests: list[httpx.Request] = []
         self.sleeps: list[float] = []
+        self.seconds: dict[str, float] = {}  # that a request to a URL seems to take
+        self.elapsed = 0.0
 
     def add(
         self,
@@ -47,6 +51,7 @@ class FakeApi:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         url = str(request.url.copy_with(query=None))
+        self.elapsed += self.seconds.get(url, 0)
         replies = self._routes.get(url) or self._routes.get("*")
         assert replies, f"Unexpected request: {request.url}"
         reply = replies.pop(0) if len(replies) > 1 else replies[0]
@@ -83,6 +88,13 @@ def api(monkeypatch, tmp_path) -> FakeApi:
         lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake)),
     )
     monkeypatch.setattr(http, "_sleep", sleep)
+    monkeypatch.setattr(http, "clock", lambda: time.monotonic() + fake.elapsed)
+    # Pauses are not real: the slots reserved by other tests would be far ahead.
+    for name, module in list(sys.modules.items()):
+        if name.startswith("groove_mcp."):
+            for value in vars(module).values():
+                if isinstance(value, http.ApiClient):
+                    value._next_slot = 0.0
 
     # Neither the environment nor a .env file may influence the tests.
     for name, value in {

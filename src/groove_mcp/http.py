@@ -2,9 +2,12 @@
 
 import asyncio
 import logging
+import math
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 import httpx
@@ -26,6 +29,24 @@ RETRY_BUDGET = 25.0  # seconds; MCP clients often give up after a minute
 MAX_RETRY_AFTER = 10.0
 
 _sleep = asyncio.sleep  # replaced in tests
+clock = time.monotonic  # replaced in tests
+
+_deadline: ContextVar[float] = ContextVar("deadline", default=math.inf)
+
+
+@contextmanager
+def time_limit(seconds: float) -> Iterator[None]:
+    """Make the requests of a block fail when they are not answered in time.
+
+    Unlike with a timeout around the block, the answers received so far are used, and
+    cached. Inside another limit, this one can only be shorter.
+    """
+    token = _deadline.set(min(_deadline.get(), clock() + seconds))
+    try:
+        yield
+    finally:
+        _deadline.reset(token)
+
 
 _clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
     weakref.WeakKeyDictionary()
@@ -139,7 +160,7 @@ class ApiClient:
         not_found: str | None,
         body: Any = None,
     ) -> Any:
-        deadline = time.monotonic() + RETRY_BUDGET
+        deadline = min(clock() + RETRY_BUDGET, _deadline.get())
         for attempt in range(1, MAX_INVITED_ATTEMPTS + 1):
             await self._throttle()
             try:
@@ -148,7 +169,7 @@ class ApiClient:
                 invited = getattr(exc, "retry_after", 0.0)
                 delay = invited or 2.0 ** (attempt - 1)
                 last = MAX_INVITED_ATTEMPTS if invited else MAX_ATTEMPTS
-                too_late = time.monotonic() + delay > deadline
+                too_late = clock() + delay > deadline
                 if not exc.retryable or attempt >= last or too_late:
                     raise
             await _sleep(delay)
@@ -165,16 +186,18 @@ class ApiClient:
         headers = {"User-Agent": settings.http_user_agent or self._user_agent}
         if self._headers:
             headers.update(self._headers())
+        limit = _deadline.get()
         try:
-            resp = await _shared_client().request(
-                "GET" if body is None else "POST",
-                url,
-                params=params or None,
-                json=body,
-                headers=headers,
-                follow_redirects=self._follow_redirects,
-            )
-        except httpx.TimeoutException:
+            async with asyncio.timeout(None if limit == math.inf else limit - clock()):
+                resp = await _shared_client().request(
+                    "GET" if body is None else "POST",
+                    url,
+                    params=params or None,
+                    json=body,
+                    headers=headers,
+                    follow_redirects=self._follow_redirects,
+                )
+        except (TimeoutError, httpx.TimeoutException):
             raise UpstreamUnavailableError(f"{self.label} timed out") from None
         except httpx.TransportError as exc:
             raise UpstreamUnavailableError(
@@ -216,10 +239,10 @@ class ApiClient:
 
     async def _throttle(self) -> None:
         """Reserve the next request slot. Atomic: no await before the update."""
-        if not self.min_interval:
-            return
-        now = time.monotonic()
-        slot = max(now, self._next_slot)
+        now = clock()
+        slot = max(now, self._next_slot) if self.min_interval else now
+        if slot >= _deadline.get():
+            raise UpstreamUnavailableError(f"No time left to ask {self.label}")
         self._next_slot = slot + self.min_interval
         if slot > now:
             await _sleep(slot - now)
