@@ -1,11 +1,68 @@
+<div align="center">
+
+<img src="assets/mascot.png" alt="The groove-mcp mascot: a long-haired dude in a cardigan, sitting cross-legged with headphones around his neck" width="340">
+
 # groove-mcp
 
-MCP (Model Context Protocol) server for music metadata, merging **Deezer**,
-**MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **iTunes**, **LRCLIB**,
-**TheAudioDB** and **Wikipedia** — plus **Genius** and **Last.fm** with a key.
+**Your AI assistant knows music. Now it can check its facts, and make you a playlist.**
 
-Exposes music metadata tools to any MCP-compatible AI assistant (Claude
-Desktop, Vibe, etc.). Everything but Genius and Last.fm works without any account.
+[![CI](https://github.com/berettavexee/groove-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/berettavexee/groove-mcp/actions/workflows/ci.yml)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+</div>
+
+groove-mcp is an [MCP](https://modelcontextprotocol.io) server for music metadata. It
+merges **Deezer**, **MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **iTunes**,
+**LRCLIB**, **TheAudioDB** and **Wikipedia**, plus **Genius** and **Last.fm** with a key.
+
+- **One question, one answer.** A single call queries several catalogs, matches the
+  results, and returns one record: album, original date, label, genres, credits, cover.
+- **Playlists that exist.** Every track is found on Deezer, in the version people know, and
+  saved with its ISRC in a CSV file, ready to import into a streaming account.
+- **No account needed.** Everything but Genius and Last.fm works without any key.
+- **Easy on the services.** Requests are spaced and cached, and when a catalog is down, the
+  others still answer.
+
+## Quick start
+
+With [uv](https://docs.astral.sh/uv/) and Claude Code:
+
+```bash
+claude mcp add groove --scope user --env GROOVE_SERVICES=music \
+  -- uvx --from git+https://github.com/berettavexee/groove-mcp groove-mcp
+```
+
+Then ask for what you want:
+
+> *Make me a 30-minute city pop playlist.*
+
+The assistant calls `music_playlist_build`, which answers:
+
+```json
+{
+  "name": "Playlist city pop",
+  "duration": "31:09",
+  "track_count": 6,
+  "tracks": [
+    "Anri - WINDY SUMMER (4:06)",
+    "Miki Matsubara - Mayonaka no Door~stay with me (5:12)",
+    "Kingo Hamada - Midnight Cruisin' (4:43)",
+    "Tomoko Aran - Midnight Pretenders (5:45)",
+    "Minako Yoshida - Light'n Up (5:47)",
+    "Taeko Onuki - 4:00 A.M. (5:36)"
+  ]
+}
+```
+
+Other things to try:
+
+- *A two-hour playlist of Eurodance hits released between 1992 and 1998.*
+- *Who produced "Bitter Sweet Symphony", and which orchestra plays on it?*
+- *Which artists are similar to Indochine?*
+
+See [Installation](#installation) for the other clients, and
+[Configuration](#configuration) for the keys and the choice of the tools.
 
 ## Features
 
@@ -234,11 +291,23 @@ charts for free.
 
 ## Installation
 
+Python 3.12 or later is required. `uvx` downloads and runs the server in one command:
+
 ```bash
-cd ~/code/groove-mcp
-python3.12 -m venv .venv
+uvx --from git+https://github.com/berettavexee/groove-mcp groove-mcp
+```
+
+The server talks to its client through the standard input and output: started by hand, it
+waits in silence. To install it from a copy of the repository:
+
+```bash
+git clone https://github.com/berettavexee/groove-mcp
+cd groove-mcp
+python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 ```
+
+The command to give to your client is then the full path of `.venv/bin/groove-mcp`.
 
 ## Configuration
 
@@ -284,14 +353,16 @@ tools look up tracks, albums and artists, and build playlists, by querying all t
 catalogs themselves: **start with them**, and add groups when you miss something, e.g.
 `music,deezer,listenbrainz`.
 
-## Usage with Claude Code
+## Usage
+
+### Claude Code
 
 ```bash
 claude mcp add groove --scope user --env GROOVE_SERVICES=music \
-  -- /home/beretta/code/groove-mcp/.venv/bin/groove-mcp
+  -- uvx --from git+https://github.com/berettavexee/groove-mcp groove-mcp
 ```
 
-## Usage with Claude Desktop
+### Claude Desktop
 
 Add to your `claude_desktop_config.json`:
 
@@ -299,7 +370,12 @@ Add to your `claude_desktop_config.json`:
 {
   "mcpServers": {
     "groove": {
-      "command": "/home/beretta/code/groove-mcp/.venv/bin/groove-mcp",
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/berettavexee/groove-mcp",
+        "groove-mcp"
+      ],
       "env": {
         "GROOVE_SERVICES": "music"
       }
@@ -308,10 +384,11 @@ Add to your `claude_desktop_config.json`:
 }
 ```
 
-## Usage with Vibe
+### Vibe
 
 ```bash
-vibe mcp add groove -- /home/beretta/code/groove-mcp/.venv/bin/groove-mcp
+vibe mcp add groove --transport stdio --env GROOVE_SERVICES=music --command uvx \
+  --arg=--from --arg=git+https://github.com/berettavexee/groove-mcp --arg=groove-mcp
 ```
 
 ## Development
@@ -335,6 +412,10 @@ vibe mcp add groove -- /home/beretta/code/groove-mcp/.venv/bin/groove-mcp
 - `playlist.py` — choice and order of the tracks, CSV file
 - `server.py` — the tools; `registry.py` turns them into MCP tools
 
+[finding.md](finding.md) tells what was measured, what was changed because of it, and what
+was tried without success.
+
 ## License
 
-MIT
+[MIT](LICENSE). This project is not affiliated with any of the services it queries. Their
+data stays subject to their own terms.
