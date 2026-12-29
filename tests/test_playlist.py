@@ -13,6 +13,7 @@ from groove_mcp.errors import GrooveError, NotFoundError, UpstreamUnavailableErr
 DEEZER = "https://api.deezer.com"
 MB = "https://musicbrainz.org/ws/2/recording"
 ITUNES = "https://itunes.apple.com/search"
+GENIUS = "https://api.genius.com/search"
 NAMES = {1: "Alpha", 2: "Bravo", 3: "Charlie", 4: "Delta"}
 
 
@@ -503,6 +504,67 @@ async def test_reissues_of_old_artists_are_not_trusted(catalog, musicbrainz_is_d
     assert set(result["tracks_per_artist"]) == {"Bravo"}
     itunes = [r.url.params["term"] for r in catalog.requests if ITUNES in str(r.url)]
     assert itunes[0].startswith("Alpha")  # the most doubtful ones come first
+
+
+def genius_answer(*songs):
+    """Genius songs, from (artist, title, year)."""
+    return {"response": {"hits": [
+        {"result": {"title": title, "primary_artist": {"name": artist},
+                    "release_date_components": {"year": year}}}
+        for artist, title, year in songs
+    ]}}  # fmt: skip
+
+
+async def test_genius_does_not_wait_for_musicbrainz(catalog, monkeypatch):
+    """It is asked about all the songs of old artists anyway, and only once."""
+    monkeypatch.setattr(settings, "genius_access_token", "tok")
+    catalog._routes[f"{DEEZER}/artist/1/albums"] = []
+    catalog.add(
+        f"{DEEZER}/artist/1/albums", {"data": [{"id": 9, "release_date": "1985-01-01"}]}
+    )
+    catalog.add(
+        GENIUS, genius_answer(*(("Alpha", f"Song {n}", 2010) for n in range(9)))
+    )
+    catalog.add(MB, mb_answer({1000: 2020, 2000: 2020}))
+
+    result = await playlist.build(
+        artists=["Alpha", "Bravo"], similar=0, duration_minutes=16, since=2006
+    )
+
+    assert "Alpha - Song 0 (4:00, 2010)" in result["tracks"]
+    urls = catalog.urls()
+    asked = [r.url.params["q"] for r in catalog.requests if GENIUS in str(r.url)]
+    assert urls.index(GENIUS) < urls.index(MB)
+    assert len(asked) == len(set(asked))
+    assert "Bravo Song 0" not in asked  # MusicBrainz knows it
+
+
+async def test_the_cache_dates_tracks_before_the_choice(catalog):
+    catalog.add(MB, mb_answer({1000: 1985, 1001: 2020}))
+    tracks = [track(1, n) for n in range(4)]
+    await playlist._Dates(2006, None).load(tracks[:3])
+    before = len(catalog.requests)
+
+    dates = playlist._Dates(2006, None)
+    await dates.recall(tracks)
+
+    assert len(catalog.requests) == before
+    # Neither MusicBrainz nor iTunes knows the third one: there is nothing to ask.
+    assert dates.years == {1000: 1985, 1001: 2020, 1002: 2020}
+    assert [dates.allows(t) for t in tracks] == [False, True, True, True]
+
+
+async def test_the_cache_does_not_date_what_was_not_fully_checked(catalog, monkeypatch):
+    """iTunes allows few requests: the next call may learn more."""
+    monkeypatch.setattr(playlist.itunes, "YEARS_PER_MINUTE", 1)
+    catalog.add(MB, mb_answer({}))
+    tracks = [track(1, n) for n in range(2)]
+    await playlist._Dates(2006, None).load(tracks)
+
+    dates = playlist._Dates(2006, None)
+    await dates.recall(tracks)
+
+    assert len(dates.years) == 1
 
 
 async def test_dating_has_a_time_limit(catalog):

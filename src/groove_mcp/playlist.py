@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable, Iterable, Sequence
 from pathlib import Path
 
 from . import deezer, genius, http, itunes, musicbrainz
+from .cache import cache_only
 from .config import music_dir, settings
 from .errors import GrooveError, NotFoundError
 from .http import time_limit
@@ -212,13 +213,19 @@ def _song(track: dict) -> Song:
     return track["artist"]["name"], track["title"]
 
 
-async def _years_by_name(songs: list[Song]) -> dict[Song, int | None]:
+async def _years_by_name(
+    songs: list[Song], asked: list[Song], answers: dict[Song, int | None]
+) -> dict[Song, int | None]:
     """Years of songs that MusicBrainz cannot date, the most doubtful ones first.
 
-    iTunes allows few requests: they are kept for what Genius does not know.
+    Genius was already asked about some of them, and gave these answers. iTunes allows
+    few requests: they are kept for what Genius does not know. The songs that iTunes
+    could not be asked about are missing from the result.
     """
-    years = await genius.get_release_years(songs)
-    unknown = [song for song in songs if not years.get(song)]
+    others = set(songs).difference(asked)
+    answers = answers | await genius.get_release_years(s for s in songs if s in others)
+    years = {song: answers[song] for song in songs if answers.get(song)}
+    unknown = [song for song in songs if song not in years]
     return years | await itunes.get_release_years(unknown)
 
 
@@ -263,19 +270,36 @@ class _Dates:
         with time_limit(self._time_left()):
             await self._load([t for t in tracks if t["id"] not in self.years])
 
-    async def _load(self, tracks: list[dict]) -> None:
+    async def recall(self, tracks: list[dict]) -> None:
+        """Date the tracks that the cache knows all about, without any request."""
+        with cache_only():
+            await self._load(tracks, only_sure=True)
+
+    async def _identify(
+        self, tracks: list[dict]
+    ) -> tuple[dict[int, dict], dict[str, int | None]]:
+        """What Deezer knows of tracks, then the years that MusicBrainz gives."""
         found = await deezer.get_identities(t["id"] for t in tracks)
-        if self.is_late():
-            tracks = [t for t in tracks if t["id"] in found]
-        nothing = {"isrc": "", "year": None}
-        identities = {t["id"]: found.get(t["id"], nothing) for t in tracks}
         by_isrc: dict[str, int | None] = {}
         if not self.approximate:  # else it is down: do not wait for it again
             with time_limit(self._time_left() / 2):  # the others need time too
                 by_isrc, answered = await musicbrainz.get_release_years(
-                    i["isrc"] for i in identities.values()
+                    i["isrc"] for i in found.values()
                 )
             self.approximate = not answered
+        return found, by_isrc
+
+    async def _load(self, tracks: list[dict], only_sure: bool = False) -> None:
+        # Whatever MusicBrainz says, the songs of the oldest artists are checked with
+        # Genius, which only needs their names: there is no need to wait.
+        asked = [_song(t) for t in tracks if self._is_veteran(t)]
+        (found, by_isrc), answers = await asyncio.gather(
+            self._identify(tracks), genius.get_release_years(asked)
+        )
+        if only_sure or self.is_late():
+            tracks = [t for t in tracks if t["id"] in found]
+        nothing = {"isrc": "", "year": None}
+        identities = {t["id"]: found.get(t["id"], nothing) for t in tracks}
 
         def is_unsafe(track: dict) -> bool:
             names = f"{track['title']} / {track['album']['title']}"
@@ -295,10 +319,16 @@ class _Dates:
             return 2 if abs((year or 0) - (_isrc_year(isrc) or 0)) <= 1 else 3
 
         by_name = await _years_by_name(
-            [_song(t) for t in sorted(tracks, key=doubt, reverse=True) if doubt(t)]
+            [_song(t) for t in sorted(tracks, key=doubt, reverse=True) if doubt(t)],
+            asked,
+            answers,
         )
         for track in tracks:
             year, isrc = (identities[track["id"]][k] for k in ("year", "isrc"))
+            if only_sure and (
+                isrc not in by_isrc or (doubt(track) and _song(track) not in by_name)
+            ):
+                continue  # there is more to learn from a request
             named = by_name.get(_song(track))
             known = [y for y in (by_isrc.get(isrc), named) if y]
             if is_unsafe(track) and not named:
@@ -510,6 +540,9 @@ async def _fill(
     """
     dates.begin()
     pools = await dates.without_old([p for p in pools if p[1]])
+    if dates.requested:
+        await dates.recall([t for _, pool in pools for t in pool])
+        pools = [(w, [t for t in pool if dates.allows(t)]) for w, pool in pools]
     sizes = [len(pool) for _, pool in pools]
     ahead = LOOKAHEAD // max(1, len(pools))
     late = False

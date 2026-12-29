@@ -8,6 +8,7 @@ import pytest
 from groove_mcp.cache import (
     STALE_RETENTION,
     Cache,
+    cache_only,
     cached_get,
     cached_items,
     compute_adaptive_ttl,
@@ -334,6 +335,19 @@ async def test_items_are_cached_one_by_one():
     assert await get(2, 3, 3, 4) == ({2: 20, 3: None}, True)
     assert await get(4, 3, 1) == ({1: 10, 3: None}, True)
     assert calls == [[1, 2], [3, 4], [4]]  # absent from the answer: asked again
+
+
+async def test_only_the_cache_may_be_used():
+    async def fetch(ids):
+        raise AssertionError("unexpected request")
+
+    get_cache().set("test", "/x/1", 10, ttl=60)
+    get_cache().set("test", "/x/2", 20, ttl=-60)
+
+    with cache_only():
+        items = await cached_items("test", "/x", [1, 2, 3], fetch, ttl=lambda _: 60)
+
+    assert items == ({1: 10}, True)
 
 
 async def test_expired_items_help_when_the_api_is_down():

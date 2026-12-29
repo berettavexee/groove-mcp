@@ -332,6 +332,19 @@ def _write(
         logger.warning("Cache write failed: %s", exc)
 
 
+_cache_only: ContextVar[bool] = ContextVar("cache_only", default=False)
+
+
+@contextlib.contextmanager
+def cache_only() -> Iterator[None]:
+    """Make `cached_items` leave out what is not in the cache, or has expired."""
+    token = _cache_only.set(True)
+    try:
+        yield
+    finally:
+        _cache_only.reset(token)
+
+
 async def cached_items(
     service: str,
     endpoint: str,
@@ -366,7 +379,7 @@ async def cached_items(
         unknown.append(item_id)
         if entry is not None:
             expired[item_id] = entry[0]
-    if not unknown:
+    if not unknown or _cache_only.get():
         return items, True
 
     try:
