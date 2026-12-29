@@ -26,11 +26,13 @@ from .http import time_limit
 from .matching import (
     has_unusual_capitals,
     in_other_alphabet,
+    is_described,
     is_led_by,
     name_similarity,
     normalize,
     resembles,
     similarity,
+    split_precision,
     track_score,
 )
 from .musicbrainz import credit_name
@@ -181,13 +183,22 @@ def _choose_track(tracks: list[dict], title: str, artist: str | None) -> dict | 
 
 async def search_deezer_track(title: str, artist: str | None) -> dict:
     """Best match for a track, as found in search results (ISRC included)."""
+    homonym = None
+    if artist and split_precision(artist)[1]:
+        try:
+            page, chosen = await find_page(artist)
+        except GrooveError:
+            page = None  # the title may be enough
+        if page and chosen:
+            artist, homonym = page["name"], page["id"]
     queries = [f"{artist} {title}" if artist else title]
     if artist:
         queries.insert(0, f"artist:{_quote(artist)} track:{_quote(title)}")
     tracks: list[dict] = []
     found = None
     for query in queries:
-        tracks += (await deezer.search_data(query, "track", TRACK_CANDIDATES))["data"]
+        results = (await deezer.search_data(query, "track", TRACK_CANDIDATES))["data"]
+        tracks += [t for t in results if homonym in (None, t["artist"]["id"])]
         found = _choose_track(tracks, title, artist)
         if found and not is_other_version(found, title):
             break  # else, the next search may know the original
@@ -235,7 +246,9 @@ async def _same_title(title: str) -> list[str]:
 
 async def _songs(artist: str, title: str) -> list[str]:
     """Popular songs of an artist, first those that may be a transcription."""
-    found = await find_deezer_artist(artist, or_band=True)
+    found, _ = await find_page(artist, or_band=True)
+    if found is None:
+        return []
     top = (await deezer.get_artist_top_data(found["id"], 50))["data"]
     songs = {song_key(t["title"]): without_version(t["title"]) for t in reversed(top)}
     names = sorted(
@@ -630,9 +643,109 @@ async def find_deezer_artist(name: str, *, or_band: bool = False) -> dict:
     return found
 
 
-async def _search_mb_artists(name: str) -> list[musicbrainz.MusicBrainzArtist]:
+async def find_page(
+    name: str, *, or_band: bool = False
+) -> tuple[dict | None, str | None]:
+    """The page of an artist on Deezer, and its MBID when a precision chose it.
+
+    "Jupiter (visual kei)" is the Jupiter that MusicBrainz describes with these words.
+    It may have no page, unlike "Olly Alexander (Years & Years)", which is a name.
+    """
+    plain, precision = split_precision(name)
+    if not precision:
+        return await find_deezer_artist(name, or_band=or_band), None
+    named = [
+        a
+        for a in (await deezer.search_data(name, "artist", CANDIDATES))["data"]
+        if name_similarity(plain, a["name"]) >= 0.8
+        and name_similarity(precision, a["name"]) >= 0.8
+    ]
+    if named:
+        return max(named, key=_fans), None
+
+    found = (await deezer.search_data(plain, "artist", CANDIDATES))["data"]
+    pages = [
+        a for a in _sort_homonyms(found, plain) if similarity(a["name"], plain) == 1
+    ]
+    for page in pages:
+        if precision == str(page["id"]):  # as listed with the homonyms
+            return page, None
+    homonyms = [a for a in await _search_mb_artists(plain, 100) if _has_name(a, plain)]
+    chosen = [a for a in homonyms if _is_described(a, precision)]
+    if not chosen:
+        notable = [a for a in pages if _fans(a) * NOTABLE_FANS >= _fans(pages[0])]
+        if len(homonyms) < 2 and len(notable) < 2:  # no one to mistake it for
+            return await find_deezer_artist(plain, or_band=or_band), None
+        raise NotFoundError(
+            f"No {plain!r} is described as {precision!r}",
+            [f"{plain} ({a.disambiguation})" for a in homonyms if a.disambiguation],
+        )
+    for homonym in chosen[:MAX_CHECKED]:
+        artist = await musicbrainz.get_artist(homonym.id)
+        if page := await _find_page_of(artist, plain, pages):
+            return page, artist.id
+    return None, chosen[0].id
+
+
+def _is_described(artist: musicbrainz.MusicBrainzArtist, precision: str) -> bool:
+    return is_described(
+        precision,
+        [
+            artist.disambiguation,
+            artist.country,
+            artist.area,
+            artist.begin_area,
+            artist.name,
+            *(artist.aliases or []),
+            *(artist.genres or []),
+        ],
+    )
+
+
+async def _find_page_of(
+    artist: musicbrainz.MusicBrainzArtist, name: str, pages: list[dict]
+) -> dict | None:
+    """The page on Deezer of an artist of MusicBrainz.
+
+    It is linked, or else one of these `pages` with the same name and the same album.
+    """
+    linked, pages = _deezer_ids(artist), pages[:MAX_CHECKED]
+    owners = await musicbrainz.get_artists_on_deezer(
+        dict.fromkeys((*linked, *(p["id"] for p in pages)))
+    )
+    # A page that homonyms share has the songs of the most famous one.
+    own = [
+        i
+        for i in linked
+        if not (mbids := owners.get(i))
+        or await musicbrainz.choose_artist(mbids) == artist.id
+    ]
+    if own:
+        found = await asyncio.gather(*(deezer.get_artist_data(i) for i in own))
+        return max(found, key=_fans)
+    for page in pages:
+        is_free = page["id"] not in linked and not owners.get(page["id"])
+        if is_free and await _have_common_album(page["id"], artist.id, name):
+            return page
+    return None
+
+
+def _deezer_ids(artist: musicbrainz.MusicBrainzArtist) -> list[int]:
+    """Pages of Deezer that MusicBrainz links to an artist."""
+    links = [url for urls in (artist.links or {}).values() for url in urls]
+    ids = [
+        url.removeprefix(musicbrainz.DEEZER_PAGE)
+        for url in links
+        if url.startswith(musicbrainz.DEEZER_PAGE)
+    ]
+    return [int(i) for i in dict.fromkeys(ids) if i.isdecimal()]
+
+
+async def _search_mb_artists(
+    name: str, limit: int = CANDIDATES
+) -> list[musicbrainz.MusicBrainzArtist]:
     result = await musicbrainz.search_artists(
-        f"artist:{_quote(name)} OR alias:{_quote(name)}", CANDIDATES
+        f"artist:{_quote(name)} OR alias:{_quote(name)}", limit
     )
     return result.artists or []
 
@@ -680,14 +793,9 @@ async def _find_mb_artist(
     for candidate in (exact or named)[:MAX_CHECKED]:
         artist = await musicbrainz.get_artist(candidate.id)
         if deezer_id:
-            pages = [
-                url
-                for urls in (artist.links or {}).values()
-                for url in urls
-                if url.startswith(musicbrainz.DEEZER_PAGE)
-            ]
+            pages = _deezer_ids(artist)
             # MusicBrainz may not have answered when it was asked whose page it is.
-            if f"{musicbrainz.DEEZER_PAGE}{deezer_id}" in pages:
+            if deezer_id in pages:
                 return artist
             if pages:
                 continue
@@ -720,22 +828,31 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
     """Merge everything known about an artist.
 
     Args:
-        name: Artist or band name.
+        name: Artist or band name, with a precision in brackets for a homonym.
         lang: Language of the Wikipedia biography.
         limit: Maximum number of top tracks, albums and similar artists.
     """
     limit = max(1, min(limit, 50))
     sources = _Sources()
-    dz = await sources.run("deezer", find_deezer_artist(name))
+    plain, precision = split_precision(name)
+    chosen = None
+    if precision:  # if it fails, the name alone would give someone else
+        dz, chosen = await find_page(name)
+        sources.status["deezer"] = "ok" if dz else "not found: no page of its own"
+    else:
+        dz = await sources.run("deezer", find_deezer_artist(name))
     # Not at the same time: the name alone may be that of someone else.
     homonyms = await _homonyms_on_deezer(dz) if dz else []
     deezer_ids = [dz["id"], *(h["deezer_id"] for h in homonyms)] if dz else []
     pages = await musicbrainz.get_artists_on_deezer(deezer_ids)
     mb_artist = await sources.run(
         "musicbrainz",
-        _find_mb_artist(dz["name"], dz["id"], pages.get(dz["id"]), bool(homonyms))
-        if dz
-        else _find_mb_artist(name),
+        _find_mb_artist(
+            dz["name"] if dz else plain,
+            dz["id"] if dz else None,
+            [chosen] if chosen else pages.get(dz["id"]) if dz else None,
+            bool(homonyms),
+        ),
     )
     if dz is None and mb_artist is None:
         raise sources.not_found("Artist")
@@ -761,7 +878,7 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
         sources.run("listenbrainz", listenbrainz.get_similar_artists(mbid, limit))
         if mbid
         else skipped(),
-        _homonyms_on_musicbrainz(dz["name"] if dz else name, mbid),
+        _homonyms_on_musicbrainz(dz["name"] if dz else plain, mbid),
     )
     described = {a["mbid"]: a for a in others}
     homonyms = [

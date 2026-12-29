@@ -328,6 +328,123 @@ async def test_an_album_tells_homonyms_apart(homonyms, albums, found):
     assert artist["ids"].get("musicbrainz_artist") == (mb_id(2) if found else None)
 
 
+@pytest.fixture
+def described(homonyms):
+    """Homonyms that may be chosen by their description."""
+    homonyms.add(f"{MB}/url", {"urls": [page_of(i) for i in KNOWN]})
+    for i, k in KNOWN.items():
+        homonyms.add(f"{DEEZER}/artist/{i}", {"id": i, "name": k[1], "nb_fan": k[4]})
+    return homonyms
+
+
+@pytest.mark.parametrize(
+    ("name", "deezer_id"),
+    [
+        ("Covenant (metal)", 21),  # the band is not even named like this any more
+        ("Covenant [Norwegian metal group]", 21),
+        ("Covenant (futurepop)", 20),
+        ("Covenant (Swedish future-pop)", 20),
+        ("Lisa (Japanese singer)", 11),
+        ("Lisa (11)", 11),
+        ("LiSA (Blackpink)", 10),
+    ],
+)
+async def test_a_homonym_is_chosen(described, name, deezer_id):
+    artist = await music.lookup_artist(name)
+
+    number, exact_name, *_ = KNOWN[deezer_id]
+    assert artist["name"] == exact_name
+    assert artist["ids"] == {
+        "deezer_artist": deezer_id,
+        "musicbrainz_artist": mb_id(number),
+    }
+
+
+async def test_an_unknown_homonym_is_not_replaced(described):
+    """The suggestions may be used as they are."""
+    with pytest.raises(NotFoundError) as error:
+        await music.lookup_artist("Covenant (polka)")
+
+    assert error.value.suggestions == [
+        "Covenant (Norwegian metal band)",
+        "Covenant (Swedish futurepop band)",
+    ]
+    for name in error.value.suggestions:
+        assert await music.lookup_artist(name)
+
+
+@pytest.mark.parametrize("album", ["Animatronic", "Other"])
+async def test_the_page_of_a_more_famous_homonym_is_not_used(described, album):
+    """MusicBrainz links both Nirvana to the page which has the songs of only one.
+
+    The other one may have a page that MusicBrainz does not know.
+    """
+
+    def replace(url, answer):
+        described._routes[url].clear()
+        described.add(url, answer)
+
+    pages = [page_of(20, 21), {"resource": f"{PAGE}30", "relations": []}]
+    replace(f"{MB}/url", {"urls": pages})
+    replace(f"{MB}/artist/{mb_id(4)}", mb_artist(21, f"{PAGE}20"))
+    known = [
+        mb_artist(i) | {"tags": [{"name": "x", "count": 30 - i}]} for i in (20, 21)
+    ]
+    replace(f"{MB}/artist", {"count": 2, "offset": 0, "artists": known})
+    group = {"id": mb_id(50), "title": "Animatronic"}
+    replace(f"{MB}/release-group", {"release-groups": [group]})
+    found = [{"id": i, "name": "Covenant", "nb_fan": 50 - i} for i in (20, 30)]
+    replace(f"{DEEZER}/search/artist", {"data": found})
+    described.add(f"{DEEZER}/artist/30/albums", {"data": [{"id": 1, "title": album}]})
+    described.add(f"{DEEZER}/artist/30/top", {"data": []})
+    described.add(f"{DEEZER}/artist/30/related", {"data": []})
+
+    artist = await music.lookup_artist("Covenant (metal)")
+
+    assert artist["ids"]["musicbrainz_artist"] == mb_id(4)
+    assert artist["ids"].get("deezer_artist") == (
+        30 if album == "Animatronic" else None
+    )
+
+
+async def test_a_name_may_have_brackets(described):
+    """It is not a precision, and nothing else has to be asked."""
+    described._routes[f"{DEEZER}/search/artist"].clear()
+    names = ["Covenant", "Covenant (UK)"]
+    described.add(
+        f"{DEEZER}/search/artist",
+        {"data": [{"id": 20 + i, "name": n, "nb_fan": 9 - i}
+                  for i, n in enumerate(names)]},
+    )  # fmt: skip
+
+    page, mbid = await music.find_page("Covenant (UK)")
+
+    assert (page["name"], mbid) == ("Covenant (UK)", None)
+    assert f"{MB}/artist" not in described.urls()
+
+
+async def test_a_useless_precision_is_ignored(described):
+    """When there is nobody else with this name."""
+    described._routes[f"{MB}/artist"].clear()
+    described.add(f"{MB}/artist", {"count": 1, "offset": 0, "artists": [mb_artist(20)]})
+
+    page, _ = await music.find_page("Covenant (the best)")
+
+    assert page["id"] == 20
+
+
+async def test_a_song_of_the_chosen_homonym(described):
+    songs = [
+        {"id": 100 + i, "title": "Mirror", "rank": rank, "readable": True, "duration": 200,
+         "artist": {"id": i, "name": KNOWN[i][1]}, "album": {"title": "Album"}}
+        for i, rank in ((20, 900_000), (21, 10))
+    ]  # fmt: skip
+    described.add(f"{DEEZER}/search/track", {"data": songs})
+
+    assert (await music.search_deezer_track("Mirror", "Covenant"))["id"] == 120
+    assert (await music.search_deezer_track("Mirror", "Covenant (metal)"))["id"] == 121
+
+
 async def test_a_song_tells_homonyms_apart_on_genius(homonyms, monkeypatch):
     monkeypatch.setattr(settings, "genius_access_token", "tok")
     homonyms.add(f"{MB}/url", page_of(11))

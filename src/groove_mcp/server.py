@@ -109,7 +109,8 @@ async def music_artist_lookup(name: str, lang: str = "en", limit: int = 10):
     artists, external links and IDs. `homonyms` lists others with the same name.
 
     Args:
-        name: Artist or band name.
+        name: Artist or band name. To choose a homonym, add words of its description,
+            its genre, its country or its `deezer_id`: "Jupiter (visual kei)".
         lang: Language of the Wikipedia biography, e.g. "fr".
         limit: Maximum number of top tracks and similar artists.
     """
@@ -139,7 +140,8 @@ async def music_playlist_build(
     import it into a streaming account.
 
     Args:
-        artists: Names of the artists to pick tracks from.
+        artists: Names of the artists to pick tracks from. To choose a homonym, add
+            a genre, a country or a description in English: "Jupiter (visual kei)".
         tracks: Songs written "Artist - Title", in playing order (200 at most). The
             usual version is taken, unless you add one: "Title (Extended Mix)".
         style: Genre or theme, e.g. "thrash metal": artists come from the public

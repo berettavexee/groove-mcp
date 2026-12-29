@@ -30,6 +30,10 @@ _GENERIC = frozenset(
 )
 
 
+# Words that say nothing of an artist, next to "metal" or "Swedish".
+_ARTIST = frozenset("artist band group groupe music musician singer".split())
+
+
 def _fold(text: str) -> str:
     """Lowercase, without accents."""
     text = unicodedata.normalize("NFKD", text)
@@ -130,6 +134,26 @@ def is_named(name: str, title: str) -> bool:
         for i in range(len(found))
         for j in range(i + 1, len(found) + 1)
     )
+
+
+def split_precision(name: str) -> tuple[str, str]:
+    """A name and what follows it in brackets, as in "Jupiter (visual kei)"."""
+    match = re.fullmatch(r"\s*(.+?)\s*[(\[](.+)[)\]]\s*", name)
+    return (match[1], match[2]) if match else (name, "")
+
+
+def is_same_artist(name: str, other: str) -> bool:
+    """Whether another name stands for this artist, or for all of its homonyms."""
+    if split_precision(other)[1]:
+        return words(name) == words(other)
+    return normalize(name) == normalize(other)
+
+
+def is_described(precision: str, known: Iterable[str | None]) -> bool:
+    """Whether what is known of an artist has all the words of a precision."""
+    wanted = _key_words(precision)
+    telling = [w for w in wanted if w not in _ARTIST] or wanted
+    return is_named(" ".join(telling), " ".join(k for k in known if k))
 
 
 def simpler_name(name: str) -> str:

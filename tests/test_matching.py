@@ -5,14 +5,17 @@ import pytest
 from groove_mcp.matching import (
     has_unusual_capitals,
     in_other_alphabet,
+    is_described,
     is_led_by,
     is_named,
+    is_same_artist,
     main_title,
     name_similarity,
     normalize,
     resembles,
     similarity,
     simpler_name,
+    split_precision,
     track_score,
 )
 
@@ -161,3 +164,47 @@ def test_in_other_alphabet(asked, found, expected):
 def test_has_unusual_capitals():
     assert all(map(has_unusual_capitals, ["LiSA", "BoA", "McFly"]))
     assert not any(map(has_unusual_capitals, ["lisa", "LISA", "Lisa", "Daft Punk"]))
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Jupiter (visual kei)", ("Jupiter", "visual kei")),
+        ("Jupiter [visual kei]", ("Jupiter", "visual kei")),
+        ("Jupiter", ("Jupiter", "")),
+        ("(hed) p.e.", ("(hed) p.e.", "")),
+        ("(G)I-DLE", ("(G)I-DLE", "")),
+        ("(sic)", ("(sic)", "")),
+    ],
+)
+def test_split_precision(name, expected):
+    assert split_precision(name) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "other", "expected"),
+    [
+        ("Covenant (metal)", "covenant", True),  # any of them
+        ("Covenant (metal)", "Covenant [Metal]", True),
+        ("Covenant (metal)", "Covenant (pop)", False),
+        ("Covenant", "Covenant (pop)", False),
+        ("Covenant", "Jupiter", False),
+    ],
+)
+def test_is_same_artist(name, other, expected):
+    assert is_same_artist(name, other) is expected
+
+
+@pytest.mark.parametrize(
+    ("precision", "expected"),
+    [
+        ("visual kei", True),
+        ("the visual-kei group", True),
+        ("Japanese", True),
+        ("band", True),
+        ("singer", False),
+        ("Japanese house", False),
+    ],
+)
+def test_is_described(precision, expected):
+    assert is_described(precision, ["Japanese visual kei band", None, "JP"]) is expected

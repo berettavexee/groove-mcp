@@ -17,8 +17,15 @@ from .cache import cache_only
 from .config import music_dir, settings
 from .errors import GrooveError, NotFoundError
 from .http import time_limit
-from .matching import Song, is_named, normalize, simpler_name
-from .music import find_deezer_artist, search_deezer_track, suggest_tracks
+from .matching import (
+    Song,
+    is_named,
+    is_same_artist,
+    normalize,
+    simpler_name,
+    split_precision,
+)
+from .music import find_page, search_deezer_track, suggest_tracks
 from .output import prune
 from .similar import find_similar_artists
 from .versions import (
@@ -456,32 +463,43 @@ async def _suggest_for(missing: list[dict]) -> None:
 
 
 async def _find_artist(name: str) -> dict:
-    return await find_deezer_artist(name, or_band=True)
+    page, _ = await find_page(name, or_band=True)
+    if page is None:
+        raise GrooveError("This artist has no page of its own on Deezer")
+    return page
 
 
 async def _pools(
     artists: list[str],
     favorites: list[str],
-    excluded: set[str],
+    exclude: list[str],
     similar: int,
     missing: list[dict],
 ) -> list[Pool]:
     """Candidate tracks of each artist, the similar ones included."""
-    favored = {normalize(n) for n in favorites}
+    # "Covenant" is the one already chosen with "Covenant (black metal)".
+    precise = {normalize(n) for n in artists if split_precision(n)[1]}
+    others = [
+        n for n in favorites if split_precision(n)[1] or normalize(n) not in precise
+    ]
     names = [
-        n for n in dict.fromkeys((*artists, *favorites)) if normalize(n) not in excluded
+        n
+        for n in dict.fromkeys((*artists, *others))
+        if not any(is_same_artist(n, e) for e in exclude)
     ]
     if not names:
         raise ValueError("Every artist is excluded")
     weights: dict[int, int] = {}
     found_names: dict[int, str] = {}
     for name, artist in (await _find_all(names, _find_artist, missing)).items():
-        weight = 2 if normalize(name) in favored else 1
+        weight = 2 if any(is_same_artist(name, f) for f in favorites) else 1
         weights[artist["id"]] = max(weight, weights.get(artist["id"], 1))
         found_names[artist["id"]] = artist["name"]
     if not weights:
         return []
     count = max(0, min(similar, 30))
+    # The homonyms that were not chosen must not come back as similar artists.
+    excluded = {normalize(n) for n in exclude} | precise
     for artist in await find_similar_artists(found_names, excluded, count):
         weights[artist["id"]] = 1
 
@@ -702,7 +720,7 @@ async def build(
     target = max(10, min(minutes, 600)) * 60
     if similar is None:
         similar = 0 if style else 10
-    excluded = {normalize(n) for n in _clean(exclude)}
+    exclude = _clean(exclude)
     dates = _Dates(since, until)
     missing: list[dict] = []
     notes = []
@@ -738,10 +756,10 @@ async def build(
 
     pools = []
     if artists or favorites:
-        pools = await _pools(artists, favorites, excluded, similar, missing)
+        pools = await _pools(artists, favorites, exclude, similar, missing)
     if style:
         try:
-            of_style, note = await _style_pools(style, excluded)
+            of_style, note = await _style_pools(style, {normalize(n) for n in exclude})
         except GrooveError as exc:
             missing.append({"name": style, "error": str(exc)})
         else:

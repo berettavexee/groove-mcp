@@ -94,6 +94,75 @@ async def test_similar_artists_are_added_and_alternate(catalog):
     assert result["tracks"][0] == "Alpha - Song 0 (4:00)"
 
 
+@pytest.fixture
+def homonyms(catalog):
+    """Bravo and Charlie are both called Bravo by MusicBrainz, and so is another one."""
+    mb = "https://musicbrainz.org/ws/2"
+    ids = {i: f"00000000-0000-0000-0000-{i:012}" for i in (2, 3, 5)}
+    descriptions = {2: "Swedish pop band", 3: "black metal band", 5: "jazz trio"}
+    artists = [
+        {"id": ids[i], "name": NAMES.get(i, "Bravo"), "disambiguation": d,
+         "aliases": [{"name": "Bravo"}]}
+        for i, d in descriptions.items()
+    ]  # fmt: skip
+    catalog._routes[f"{mb}/artist"].clear()
+    catalog.add(f"{mb}/artist", {"count": 3, "offset": 0, "artists": artists})
+    for i, artist in zip(ids, artists, strict=True):
+        page = {"resource": f"https://www.deezer.com/artist/{i}"}
+        links = [{"type": "free streaming", "url": page}] if i in NAMES else []
+        catalog.add(f"{mb}/artist/{ids[i]}", artist | {"relations": links})
+        if i in NAMES:
+            data = {"id": i, "name": NAMES[i], "nb_fan": 10}
+            catalog.add(f"{DEEZER}/artist/{i}", data)
+    catalog.add(f"{mb}/release-group", {"release-groups": []})
+    return catalog
+
+
+@pytest.mark.parametrize(
+    ("choice", "expected"),
+    [
+        ({"artists": ["Bravo"]}, {"Bravo": 16}),
+        ({"artists": ["Bravo (metal)"]}, {"Charlie": 16}),
+        # The one already chosen, not one more artist.
+        ({"artists": ["Bravo (metal)"], "favorites": ["Bravo"]}, {"Charlie": 16}),
+        (
+            {
+                "artists": ["Alpha", "Bravo (metal)", "Bravo (pop)"],
+                "favorites": ["Bravo (metal)"],
+            },
+            {"Charlie": 8, "Alpha": 4, "Bravo": 4},
+        ),
+        ({"artists": ["Bravo"], "exclude": ["Bravo (metal)"]}, {"Bravo": 16}),
+    ],
+)
+async def test_a_homonym_is_chosen(homonyms, choice, expected):
+    result = await playlist.build(**choice, similar=0, duration_minutes=64)
+
+    assert result["tracks_per_artist"] == expected
+
+
+async def test_the_other_homonyms_are_not_similar_artists(homonyms):
+    related = [{"id": i, "name": NAMES[i], "nb_fan": 10} for i in (1, 2, 4)]
+    homonyms.add(f"{DEEZER}/artist/3/related", {"data": related})
+    homonyms.add("https://labs.api.listenbrainz.org/similar-artists/json", [])
+
+    result = await playlist.build(artists=["Bravo (metal)"], duration_minutes=60)
+
+    assert set(result["tracks_per_artist"]) == {"Charlie", "Alpha", "Delta"}
+
+
+async def test_a_homonym_that_cannot_be_chosen_is_not_replaced(homonyms):
+    names = ["Alpha", "Bravo (polka)", "Bravo (jazz)"]
+
+    result = await playlist.build(artists=names, similar=0, duration_minutes=60)
+
+    assert set(result["tracks_per_artist"]) == {"Alpha"}
+    unknown, without_page = result["not_found"]
+    assert unknown["name"] == "Bravo (polka)"
+    assert "Bravo (jazz trio)" in unknown["did_you_mean"]
+    assert "no page of its own" in without_page["error"]
+
+
 async def test_the_list_of_artists_can_be_final(catalog):
     result = await playlist.build(
         artists=["Alpha", "Bravo", "Charlie"],

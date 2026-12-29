@@ -3,7 +3,7 @@
 Results of the tests and explorations made on groove-mcp on 2026-12-29: what was
 measured, what was changed, and what was tried without success.
 
-The work is in these commits, and in the one that added section 5:
+The work is in these commits, and in the one that added "Choosing a homonym":
 
 | Commit | Content |
 |---|---|
@@ -13,8 +13,9 @@ The work is in these commits, and in the one that added section 5:
 | `3cfd1d6` | Suggestions for the titles that are not found |
 | `5219bfb` | The usual version of the songs spelt in two ways |
 | `8b24d05` | Another chance for MusicBrainz; songs used twice |
+| `4c1ab39`, `e4b5d71` | Artists with the same name are not mixed up |
 
-At the last commit, 494 offline tests and 29 tests on the real APIs pass.
+At the last commit, 531 offline tests and 30 tests on the real APIs pass.
 
 ## Summary
 
@@ -315,9 +316,31 @@ Similar artists had the same defect: those of LISA would have come from the Japa
 (Norwegian black metal, formerly Covenant), Havok, Jupiter and Nirvana each have their own
 sheet, and the similar artists of LISA, Havok, Jupiter and Covenant fit them.
 
-**Limits.** An artist whose page is unknown to MusicBrainz is still found by name for the
-similar artists of a playlist. The homonyms known by MusicBrainz are missing from the sheet
-when it does not answer within 6 s.
+**Choosing a homonym.** Both Jupiter have the very same name: only a description can tell
+them apart. "Jupiter (visual kei)" is compared with what a single search on MusicBrainz tells
+of each homonym: description, country, area, tags and aliases.
+
+| Asked for | Found on Deezer |
+|---|---|
+| Jupiter (visual kei) | Jupiter, 114 fans, instead of the ensemble with 827 |
+| Covenant (black metal) | The Kovenant |
+| Lisa (Japan) / Lisa (BLACKPINK) | LiSA / LISA |
+| Nirvana (60s band) | Nirvana (UK) |
+| Kino (Кино) | Кино |
+| Havok (Swedish) | Nothing: it has no page of its own |
+| Jupiter (reggae) | Nothing: the known descriptions are suggested |
+
+- Some names do have brackets, such as "Olly Alexander (Years & Years)" or "Nirvana (UK)".
+  A page with this very name comes first.
+- MusicBrainz links both Nirvana to the page of the famous one. This page is refused for the
+  other, whose own page was found through an album in common.
+- The homonyms that were not chosen have to be kept out of the similar artists: the
+  electronic Covenant came back in a playlist around The Kovenant.
+
+**Limits.** Choosing a homonym needs MusicBrainz: when it is down, an error is returned
+rather than the wrong artist. An artist whose page is unknown to MusicBrainz is still found
+by name for the similar artists of a playlist. The homonyms known by MusicBrainz are missing
+from the sheet when it does not answer within 6 s.
 
 ## 6. Lessons for the code
 

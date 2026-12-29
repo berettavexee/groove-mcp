@@ -41,7 +41,8 @@ reissue, and sound just as sure as when it is right. With groove-mcp:
 - **Artists with the same name are not mixed up.** "Covenant" is a Swedish electronic band,
   the former name of a Norwegian black metal one, and at least four others. LISA sings in
   BLACKPINK, LiSA sings anime themes in Japan. Catalogs are matched through the page of the
-  artist on Deezer rather than its name, and the sheet of an artist lists its homonyms.
+  artist on Deezer rather than its name. You choose with a few words: "Covenant (black
+  metal)" is the Norwegian band, in an artist sheet as in a playlist.
 - **Foreign titles are less of a puzzle.** A song is often known by a transcription that
   catalogs do not use. groove-mcp suggests the original title:
 
@@ -115,6 +116,10 @@ in another alphabet ("Группа крови" for "Gruppa krovi"), or else song
 For an artist, `homonyms` lists the others with the same name. Unusual capitals matter:
 "LiSA" is not "LISA". When nothing proves that an artist of MusicBrainz is the one of
 Deezer, neither a link nor an album in common, it is left out if the name has homonyms.
+
+To choose one of them, add a genre, a country or some words of its description, in English:
+"Jupiter (visual kei)", "Covenant (Sweden)". The `deezer_id` of the list works too. This is
+also possible in playlists. If no homonym fits, their descriptions are suggested.
 
 ### Playlists
 `music_playlist_build` makes dozens of requests, but the assistant only receives the

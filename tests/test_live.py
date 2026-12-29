@@ -46,6 +46,11 @@ def network(api, monkeypatch):
         ("music_artist_lookup", {"name": "Daft Punk"}, [ARTIST, "Homework"]),
         # Homonyms: the Japanese singer, not the member of BLACKPINK.
         ("music_artist_lookup", {"name": "LiSA"}, ['"deezer_artist":11446160', "LEO-NiNE"]),
+        (
+            "music_artist_lookup",
+            {"name": "Covenant (black metal)"},
+            ["The Kovenant", '"deezer_artist":3186'],
+        ),
         ("deezer_artist_overview", {"artist_id": 27}, ["Daft Punk"]),
         ("deezer_chart", {}, ["tracks", "albums"]),
         ("musicbrainz_lookup_isrc", {"isrc": "GBDUW0000053"}, ["One More Time"]),
