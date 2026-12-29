@@ -11,6 +11,7 @@ import math
 import re
 from collections import Counter
 from itertools import zip_longest
+from statistics import median
 
 from . import deezer, listenbrainz, musicbrainz
 from .cache import fetch_each
@@ -31,6 +32,11 @@ MIN_LISTENERS = 30
 # Sessions in common for each listener. The guests of an album, hardly played otherwise,
 # have 0.2 to 1.5 of them; most of the other artists have less than 0.1.
 GUEST = 0.15
+# How much the genres change the order of ListenBrainz, measured on 36 artists.
+RELIABLE_VOTES = 8  # with fewer votes, the genres of an artist count less
+MIN_LIKENESS = 0.15  # added to all, so that an artist without common genre is kept
+FIRST_RANKS = 6  # among which the genres matter more than the rank
+
 OPEN_DATA_SECONDS = 15.0  # MusicBrainz is often saturated
 
 # Tags that are not genres, or too vague to look for artists.
@@ -56,7 +62,7 @@ _NOT_GENRE = re.compile(
 def _genres(profile: ArtistProfile | None) -> set[str]:
     return {
         tag
-        for tag in (profile.tags if profile else [])
+        for tag in (profile.tags if profile else {})
         if not _NOT_GENRE.search(tag) and not _NATIONALITIES.issuperset(words(tag))
     }
 
@@ -76,6 +82,44 @@ def _is_intruder(genres: set[str], other: ArtistProfile, is_guest: bool) -> bool
         return False
     theirs = _genres(other)
     return not genres & theirs if theirs else is_guest
+
+
+def _likeness(mine: dict[str, int], theirs: dict[str, int]) -> float | None:
+    """How much two artists have the same genres, from 0 to 1, if they have any."""
+    if not mine or not theirs:
+        return None
+    common = sum(math.sqrt(mine[g] * theirs[g]) for g in mine.keys() & theirs.keys())
+    return common / math.sqrt(sum(mine.values()) * sum(theirs.values()))
+
+
+def _sort_by_genres(
+    artist: ArtistProfile, others: list[ArtistProfile]
+) -> list[ArtistProfile]:
+    """Bring forward the artists who have the same genres, according to the votes.
+
+    Tags are many and noisy, but not their votes: "house" has 22 of them for Daft Punk,
+    and hardly any for Kendrick Lamar. Those without enough votes are deemed average.
+    """
+
+    def votes(profile: ArtistProfile) -> dict[str, int]:
+        return {genre: profile.tags[genre] for genre in _genres(profile)}
+
+    mine = votes(artist)
+    theirs = [votes(o) for o in others]
+    likeness = [_likeness(mine, v) for v in theirs]
+    average = median([x for x in likeness if x is not None] or [0])
+
+    def interest(rank: int) -> float:
+        value = likeness[rank]
+        if value is None:
+            value = average
+        trust = 1.0
+        for genres in (mine, theirs[rank]):
+            trust *= min(1, sum(genres.values()) / RELIABLE_VOTES)
+        value = trust * value + (1 - trust) * average
+        return (MIN_LIKENESS + value) / (FIRST_RANKS + rank)
+
+    return [others[i] for i in sorted(range(len(others)), key=interest, reverse=True)]
 
 
 async def _played_together(mbid: str) -> tuple[list[ArtistProfile], set[str]]:
@@ -156,9 +200,9 @@ class _OpenData:
                 self._guests[artist_id] = guests
 
         await fetch_each(self.artists, load_similar)
-        await self._remove_intruders()
+        await self._use_genres()
 
-    async def _remove_intruders(self) -> None:
+    async def _use_genres(self) -> None:
         # The closest artists of each one come first, if there are too many of them.
         levels = zip_longest(*self.similar.values())
         mbids = dict.fromkeys(o.mbid for level in levels for o in level if o)
@@ -166,12 +210,13 @@ class _OpenData:
         for artist_id, similar in self.similar.items():
             genres = _genres(self.artists[artist_id])
             guests = self._guests[artist_id]
-            self.similar[artist_id] = [
+            kept = [
                 profiles.get(o.mbid, o)
                 for o in similar
                 if o.mbid not in profiles
                 or not _is_intruder(genres, profiles[o.mbid], o.mbid in guests)
             ]
+            self.similar[artist_id] = _sort_by_genres(self.artists[artist_id], kept)
 
 
 async def _on_deezer(artist: ArtistProfile) -> dict | None:

@@ -6,6 +6,7 @@ import json
 import pytest
 
 from groove_mcp import listenbrainz, musicbrainz, similar
+from groove_mcp.cache import get_cache
 from groove_mcp.errors import UpstreamUnavailableError
 from groove_mcp.similar import find_similar_artists
 
@@ -22,11 +23,13 @@ def mbid(number):
 
 
 def profile(number, name, tags=(), country=None, aliases=()):
+    """An artist of MusicBrainz, whose tags have one vote unless they are in a dict."""
+    votes = tags if isinstance(tags, dict) else dict.fromkeys(tags, 1)
     return {
         "id": mbid(number),
         "name": name,
         "country": country,
-        "tags": [{"name": t, "count": 1} for t in tags],
+        "tags": [{"name": t, "count": n} for t, n in votes.items()],
         "aliases": [{"name": a, "locale": locale} for a, locale in aliases],
     }
 
@@ -112,6 +115,61 @@ async def test_intruders_have_no_genre_in_common(known, tags, expected):
     )
 
     assert await names() == expected
+
+
+HOUSE = {"electronic": 40, "house": 20, "french house": 20, "pop": 1, "disco": 4}
+
+
+async def test_votes_tell_which_genres_matter(known):
+    """Everybody has a few votes for "pop" or "house", but not many."""
+    known(
+        [close(2, "Rapper", 90), close(3, "Singer", 85), close(4, "House Band", 80)],
+        tags=HOUSE,
+        others=[
+            profile(2, "Rapper", {"hip hop": 18, "house": 1, "disco": 1}),
+            profile(3, "Singer", {"pop": 21, "electronic": 1}),
+            profile(4, "House Band", {"french house": 9, "electronic": 8}),
+        ],
+    )
+
+    assert await names() == ["House Band", "Singer", "Rapper"]
+
+
+async def test_genres_saved_without_their_votes(known):
+    """By an older version. They are better than nothing, and replaced when possible."""
+    api = known(
+        [close(2, "Jazzman", 90), close(3, "Bravo", 80)],
+        others=[profile(2, "Jazzman", ["metal"]), profile(3, "Bravo", ["metal"])],
+    )
+    answers = api._routes.pop(MB)
+    api.add(MB, status=503)
+    for number, name, tags in ((2, "Jazzman", ["jazz"]), (3, "Bravo", METAL)):
+        old = {"mbid": mbid(number), "name": name, "aliases": [], "tags": tags}
+        get_cache().set("musicbrainz", f"/artist-profile/{mbid(number)}", old, ttl=60)
+    alpha = {"mbid": mbid(1), "name": "Alpha", "aliases": [], "tags": METAL}
+    get_cache().set("musicbrainz", "/artist-named/Alpha", alpha, ttl=60)
+
+    assert await names() == ["Bravo"]
+    api._routes[MB] = answers
+    assert await names() == ["Jazzman", "Bravo"]
+
+
+async def test_a_single_vote_proves_little(known):
+    """Both only have "pop", but this is certain for one of them only."""
+    house = {"electronic": 8, "house": 9}
+    known(
+        [close(2, "Many Votes", 90), close(3, "One Vote", 88)]
+        + [close(4, "Bravo", 80), close(5, "Charlie", 78)],
+        tags=HOUSE,
+        others=[
+            profile(2, "Many Votes", {"pop": 20}),
+            profile(3, "One Vote", {"pop": 1}),
+            profile(4, "Bravo", house),
+            profile(5, "Charlie", house),
+        ],
+    )
+
+    assert await names() == ["Bravo", "Charlie", "One Vote", "Many Votes"]
 
 
 async def test_guests_of_an_album_are_not_similar(known):

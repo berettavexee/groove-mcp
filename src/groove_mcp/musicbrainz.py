@@ -7,8 +7,9 @@ API docs: https://musicbrainz.org/doc/MusicBrainz_API
 
 import re
 from collections.abc import Iterable
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from . import __version__
 from .cache import cached_items, year_ttl
@@ -132,7 +133,13 @@ class ArtistProfile(BaseModel):
     name: str
     aliases: list[str] = []
     country: str | None = None
-    tags: list[str] = []  # genres, but not only
+    tags: dict[str, int] = {}  # genres, but not only, with their votes
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def _without_votes(cls, value: Any) -> Any:
+        """Accept the lists of tags that older versions saved in the cache."""
+        return dict.fromkeys(value, 1) if isinstance(value, list) else value
 
 
 class MusicBrainzSearchResult(MusicBrainzBase):
@@ -430,11 +437,11 @@ def _profile(data: dict) -> dict:
         "name": data["name"],
         "aliases": [a["name"] for a in aliases],
         "country": data.get("country"),
-        "tags": [
-            t["name"].casefold()
+        "tags": {
+            t["name"].casefold(): t["count"]
             for t in data.get("tags") or []
             if (t.get("count") or 0) > 0
-        ],
+        },
     }
 
 
@@ -445,6 +452,10 @@ async def _search_profiles(query: str) -> list[dict]:
         cache=False,  # each profile has its own entry
     )
     return [_profile(a) for a in data.get("artists") or []]
+
+
+def _lacks_votes(profile: dict | None) -> bool:
+    return profile is not None and isinstance(profile["tags"], list)
 
 
 def _profile_ttl(profile: dict | None) -> int:
@@ -462,7 +473,7 @@ async def get_artist_profiles(mbids: Iterable[str]) -> dict[str, ArtistProfile]:
         return found
 
     profiles, _ = await cached_items(
-        "musicbrainz", "/artist-profile", mbids, fetch, ttl=_profile_ttl
+        "musicbrainz", "/artist-profile", mbids, fetch, _profile_ttl, _lacks_votes
     )
     return {k: ArtistProfile(**p) for k, p in profiles.items() if p}
 
@@ -494,7 +505,7 @@ async def find_artist_profiles(names: Iterable[str]) -> dict[str, ArtistProfile]
         return found
 
     profiles, _ = await cached_items(
-        "musicbrainz", "/artist-named", names, fetch, ttl=_profile_ttl
+        "musicbrainz", "/artist-named", names, fetch, _profile_ttl, _lacks_votes
     )
     return {k: ArtistProfile(**p) for k, p in profiles.items() if p}
 

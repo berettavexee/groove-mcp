@@ -45,7 +45,8 @@ result. It works in three ways, which can be combined:
 
 Similar artists come from open data. ListenBrainz knows which artists are played in the
 same sessions, and MusicBrainz knows their genres: the most famous artists do not come
-first for everyone, and those with nothing in common are left out. Deezer answers for
+first for everyone, those with nothing in common are left out, and those who share the
+genres with the most votes come forward. Deezer answers for
 the artists that ListenBrainz hardly knows, or when these services are down.
 
 With a `duration_minutes`, a list of songs that is too long is shortened: those out of

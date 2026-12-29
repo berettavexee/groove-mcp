@@ -351,6 +351,7 @@ async def cached_items(
     ids: Iterable[Any],
     fetch_fn: Callable[[list[Any]], Awaitable[dict[Any, Any]]],
     ttl: Callable[[Any], int],
+    is_outdated: Callable[[Any], bool] = lambda _: False,
 ) -> tuple[dict[Any, Any], bool]:
     """Get many items at once, each one having its own cache entry.
 
@@ -364,6 +365,8 @@ async def cached_items(
         ids: Identifiers of the items.
         fetch_fn: Fetches some items. Those absent from its result are not cached.
         ttl: Lifetime of a value, in seconds.
+        is_outdated: Whether a value was saved by an older version, without all that is
+            needed now. It is then used like an expired one.
 
     Returns:
         The items by identifier, and whether the API answered.
@@ -373,7 +376,7 @@ async def cached_items(
         entry = (
             _read(service, f"{endpoint}/{item_id}") if settings.cache_enabled else None
         )
-        if entry is not None and time.time() <= entry[2]:
+        if entry is not None and time.time() <= entry[2] and not is_outdated(entry[0]):
             items[item_id] = entry[0]
             continue
         unknown.append(item_id)
