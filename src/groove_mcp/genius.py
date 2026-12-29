@@ -15,7 +15,7 @@ from .cache import cached_items, fetch_each, year_ttl
 from .config import settings
 from .errors import ConfigurationError, GrooveError, NotFoundError
 from .http import ApiClient
-from .matching import Song, first_year, main_title, name_similarity, similarity
+from .matching import Song, first_year, main_title, name_similarity
 
 GENIUS_API_BASE = "https://api.genius.com"
 MAX_RELATED_SONGS = 10
@@ -250,7 +250,7 @@ async def find_artist(names: list[str], title: str = "") -> GeniusArtist:
     for song in await search_songs(f"{names[0]} {title}".strip()):
         if not (artist := song.primary_artist):
             continue
-        if title and similarity(title, song.title) < 0.8:
+        if title and name_similarity(title, song.title) < 0.8:  # "紅蓮華 (Gurenge)"
             continue
         if max(name_similarity(name, artist.name) for name in names) >= 0.9:
             return await get_artist(artist.id)

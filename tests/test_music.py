@@ -271,6 +271,19 @@ async def test_homonyms_are_told_apart(homonyms, name, deezer_id, other):
     assert homonyms.urls().count(f"{MB}/url") == 1
 
 
+@pytest.mark.parametrize(("name", "deezer_id"), [("LISA", 10), ("LiSA", 11)])
+async def test_homonyms_when_musicbrainz_is_saturated(homonyms, name, deezer_id):
+    """It did not tell whose page it is, but the artists found by name have a link."""
+    homonyms.add(f"{MB}/url", status=503)
+
+    artist = await music.lookup_artist(name)
+
+    number, exact_name, *_ = KNOWN[deezer_id]
+    assert artist["name"] == exact_name
+    assert artist["ids"]["musicbrainz_artist"] == mb_id(number)
+    assert mb_id(number) not in [h.get("mbid") for h in artist["homonyms"]]
+
+
 async def test_the_data_of_a_homonym_is_not_used(homonyms):
     """MusicBrainz does not know this page, but knows that the others are not it."""
     homonyms.add(f"{MB}/url", status=404)
@@ -322,7 +335,7 @@ async def test_a_song_tells_homonyms_apart_on_genius(homonyms, monkeypatch):
     homonyms.add(
         f"{DEEZER}/artist/11/top", {"data": [{"id": 1, "title": "Gurenge (TV Size)"}]}
     )
-    songs = [("MONEY", 77, "LISA"), ("Gurenge", 88, "LiSA")]
+    songs = [("MONEY", 77, "LISA"), ("紅蓮華 (Gurenge)", 88, "LiSA")]
     hits = [
         {"result": {"id": i, "title": t, "primary_artist": {"id": i, "name": n}}}
         for t, i, n in songs

@@ -663,7 +663,8 @@ async def _find_mb_artist(
 
     MusicBrainz often knows whose page it is on Deezer (`mbids`). Otherwise, it is the
     first artist with this name, unless it has another page. When there are homonyms, it
-    also has to have an album in common: no data is better than that of someone else.
+    also has to have this page, or an album in common: no data is better than that of
+    someone else.
     """
     if mbids:
         return await musicbrainz.get_artist(await musicbrainz.choose_artist(mbids))
@@ -679,8 +680,16 @@ async def _find_mb_artist(
     for candidate in (exact or named)[:MAX_CHECKED]:
         artist = await musicbrainz.get_artist(candidate.id)
         if deezer_id:
-            links = [url for urls in (artist.links or {}).values() for url in urls]
-            if any(musicbrainz.DEEZER_PAGE in url for url in links):
+            pages = [
+                url
+                for urls in (artist.links or {}).values()
+                for url in urls
+                if url.startswith(musicbrainz.DEEZER_PAGE)
+            ]
+            # MusicBrainz may not have answered when it was asked whose page it is.
+            if f"{musicbrainz.DEEZER_PAGE}{deezer_id}" in pages:
+                return artist
+            if pages:
                 continue
             if in_doubt and not await _have_common_album(deezer_id, artist.id, name):
                 continue

@@ -14,7 +14,7 @@ The work is in these commits, and in the one that added section 5:
 | `5219bfb` | The usual version of the songs spelt in two ways |
 | `8b24d05` | Another chance for MusicBrainz; songs used twice |
 
-At the last commit, 492 offline tests and 29 tests on the real APIs pass.
+At the last commit, 494 offline tests and 29 tests on the real APIs pass.
 
 ## Summary
 
@@ -304,6 +304,9 @@ Similar artists had the same defect: those of LISA would have come from the Japa
 - When the page is unknown, an artist found by name is refused if it has another page, or
   if the name has homonyms and there is no album in common. A first version only gave a
   warning: "Jupiter", a classical ensemble, was then described as a Finnish group.
+- MusicBrainz may not answer about the page, but still find the artist by name: then the
+  link of this artist is compared with the page. The first version refused any artist who
+  had a link, even the right one. A test in real conditions showed it, with "LiSA".
 - On Deezer, unusual capitals count: "LiSA" is the singer, "Lisa" and "LISA" the most
   followed. Pages with 100 times fewer fans are ignored.
 - On Genius, the artist has to be the one of its most popular song on Deezer.
