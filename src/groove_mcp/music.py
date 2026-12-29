@@ -27,6 +27,7 @@ from .matching import (
     in_other_alphabet,
     is_led_by,
     name_similarity,
+    normalize,
     resembles,
     similarity,
     track_score,
@@ -134,6 +135,16 @@ def _choose_track(tracks: list[dict], title: str, artist: str | None) -> dict | 
     """The track with this title, in the version asked for or else the usual one."""
 
     song = without_version(title)
+    # Deezer has both "Bitter Sweet Symphony" and "Bittersweet Symphony (live)": titles
+    # that only differ by their spaces are the same song, as close as the closest one.
+    closeness: dict[str, float] = {}
+
+    def spelling(track: dict) -> str:
+        return normalize(without_version(track["title"])).replace(" ", "")
+
+    for track in tracks:
+        close = similarity(song, without_version(track["title"]))
+        closeness[spelling(track)] = max(close, closeness.get(spelling(track), 0))
 
     def by_band(track: dict) -> bool:
         return bool(artist and is_led_by(artist, track["artist"]["name"]))
@@ -142,7 +153,7 @@ def _choose_track(tracks: list[dict], title: str, artist: str | None) -> dict | 
         by = 1.0
         if artist and not by_band(track):
             by = name_similarity(artist, track["artist"]["name"])
-        return min(similarity(song, without_version(track["title"])), by)
+        return min(closeness[spelling(track)], by)
 
     def rank(track: dict) -> tuple:
         distance, unpopularity = preference(track, title)

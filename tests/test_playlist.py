@@ -866,6 +866,11 @@ async def test_a_narrow_choice_is_reported(style):
         ("Hit", ["Hit - Remastered 2009", "Hit (Live)"], "Hit - Remastered 2009"),
         ("Hit - Radio Edit", ["Hit (Live)", "Hit (Radio Edit)"], "Hit (Radio Edit)"),
         ("Hit (Live)", ["Hit", "Hit (Live)"], "Hit (Live)"),
+        # The same song in one word or two: the request is closer to the live version.
+        ("Bighit", ["Bighit (Live)", "Big Hit"], "Big Hit"),
+        ("Big Hits", ["Big Hit (Live)", "Bighit"], "Bighit"),
+        # But a number makes another song.
+        ("Hit Pt. 1", ["Hit Pt. 1 (Live)", "Hit Pt. 2"], "Hit Pt. 1 (Live)"),
     ],
 )
 async def test_the_version_of_a_named_song(api, asked, found, expected):

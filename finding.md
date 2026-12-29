@@ -3,15 +3,16 @@
 Results of the tests and explorations made on groove-mcp on 2026-12-29: what was
 measured, what was changed, and what was tried without success.
 
-The work is in three commits, and in the one that added section 4:
+The work is in four commits, and in the one that added "One song, two spellings":
 
 | Commit | Content |
 |---|---|
 | `5f3793d` | Time limit for dates; repeated, overlong and Christmas songs |
 | `d31291e` | Faster playlists for a period |
 | `5a4e912` | Similar artists sorted by the votes of their genres |
+| `3cfd1d6` | Suggestions for the titles that are not found |
 
-With section 4, 468 offline tests and 28 tests on the real APIs pass.
+At the last commit, 471 offline tests and 28 tests on the real APIs pass.
 
 ## Summary
 
@@ -112,6 +113,23 @@ The second rule was kept. When the short version is named "Radio Edit" or "Singl
 the long one is the original. When both have the same title, the long one is an extended
 mix that does not say so. The short one must last at most 70 % of the long one, and have at
 least 60 % of its popularity.
+
+### One song, two spellings
+
+"The Verve - Bittersweet Symfony" gave a live version. The typo was not the cause: Deezer
+writes "Bitter Sweet" for the studio version and "Bittersweet" for this live one, and only
+the titles closest to the request were compared.
+
+- **Typos are harmless.** Of 120 real songs with one mistake added, 118 gave the same
+  version, 2 were not found, and none gave another version.
+- **Spaces are not.** Of 13,573 cached tracks, 6 songs are spelt with and without a space
+  (or an apostrophe). For 3 of them, one spelling gave a live version although the usual
+  one exists: The Verve, Powerwolf and Chic.
+
+Titles that only differ by their spaces are now equally close to the request. This fixes
+the 3 songs, and changes none of the 120 others. Two wider rules were dropped: tolerating
+more differences could mix "White Christmas Pt. 1" and "Pt. 2", and ignoring spaces in all
+the comparisons loses right matches at the threshold of 0.9 used to date songs.
 
 ### Christmas songs
 
@@ -256,6 +274,8 @@ when a transcription is found. Without an artist, "Gruppa krovi" still gives a c
   (`POST /1/playlist/{playlist_mbid}/export/{service}`). Both need a token, and each track
   needs a MusicBrainz recording ID. The documentation does not list the services. None of
   this was tried.
+- **The same song twice in a playlist.** Two spellings of a title, such as "9PM" and "9 PM"
+  of ATB, still count as two songs when repeated songs are removed.
 - **When MusicBrainz fails during the first round**, it is not asked again for that
   playlist, even if there is time left. This explains the playlist of 47 minutes above.
 
