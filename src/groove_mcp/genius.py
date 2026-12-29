@@ -15,7 +15,7 @@ from .cache import cached_items, fetch_each, year_ttl
 from .config import settings
 from .errors import ConfigurationError, GrooveError, NotFoundError
 from .http import ApiClient
-from .matching import Song, first_year, main_title, name_similarity
+from .matching import Song, first_year, main_title, name_similarity, similarity
 
 GENIUS_API_BASE = "https://api.genius.com"
 MAX_RELATED_SONGS = 10
@@ -241,14 +241,16 @@ async def get_artist(artist_id: int) -> GeniusArtist:
     return GeniusArtist(**data["artist"])
 
 
-async def find_artist(names: list[str]) -> GeniusArtist:
+async def find_artist(names: list[str], title: str = "") -> GeniusArtist:
     """Find an artist by any of its names, through its songs.
 
     Genius has no artist search, and writes some names twice, such as
-    "愛探眼影 (Aisagasu Eye Shadow)".
+    "愛探眼影 (Aisagasu Eye Shadow)". The title of a song tells homonyms apart.
     """
-    for song in await search_songs(names[0]):
+    for song in await search_songs(f"{names[0]} {title}".strip()):
         if not (artist := song.primary_artist):
+            continue
+        if title and similarity(title, song.title) < 0.8:
             continue
         if max(name_similarity(name, artist.name) for name in names) >= 0.9:
             return await get_artist(artist.id)

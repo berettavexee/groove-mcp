@@ -3,7 +3,7 @@
 Results of the tests and explorations made on groove-mcp on 2026-12-29: what was
 measured, what was changed, and what was tried without success.
 
-The work is in these commits, and in the one that added "Another chance for MusicBrainz":
+The work is in these commits, and in the one that added section 5:
 
 | Commit | Content |
 |---|---|
@@ -12,8 +12,9 @@ The work is in these commits, and in the one that added "Another chance for Musi
 | `5a4e912` | Similar artists sorted by the votes of their genres |
 | `3cfd1d6` | Suggestions for the titles that are not found |
 | `5219bfb` | The usual version of the songs spelt in two ways |
+| `8b24d05` | Another chance for MusicBrainz; songs used twice |
 
-At the last commit, 481 offline tests and 28 tests on the real APIs pass.
+At the last commit, 492 offline tests and 29 tests on the real APIs pass.
 
 ## Summary
 
@@ -280,7 +281,42 @@ Nothing is chosen on its own, as a transcription cannot be verified. Results:
 Limits: a homonym hides an artist (Deezer has a French "Kino"), so its songs are left out
 when a transcription is found. Without an artist, "Gruppa krovi" still gives a cover.
 
-## 5. Lessons for the code
+## 5. Homonyms
+
+Looking for "LiSA", a Japanese singer, gave her biography and her albums with the photo, the
+fans and the songs of LISA, of BLACKPINK. Each catalog was searched by name on its own, and
+nothing told that the answers were about two people. With "LISA", the result was only right
+because MusicBrainz was down.
+
+Similar artists had the same defect: those of LISA would have come from the Japanese singer.
+
+**Measure.** 100 artists of real playlists, taken at random:
+
+- MusicBrainz knows the Deezer page of 83 of them, in 2 requests.
+- For 82 of these, a search by name also gave an artist. It was someone else for 2: Jupiter
+  (a Romanian singer instead of a visual kei band) and Havok (a Swedish band instead of the
+  American one).
+
+**What was done**
+
+- MusicBrainz is asked who has the page found on Deezer, up to 50 pages at once. When two
+  artists share a page, as both Nirvana do, the one with the most votes is taken.
+- When the page is unknown, an artist found by name is refused if it has another page, or
+  if the name has homonyms and there is no album in common. A first version only gave a
+  warning: "Jupiter", a classical ensemble, was then described as a Finnish group.
+- On Deezer, unusual capitals count: "LiSA" is the singer, "Lisa" and "LISA" the most
+  followed. Pages with 100 times fewer fans are ignored.
+- On Genius, the artist has to be the one of its most popular song on Deezer.
+
+**Checked on the real services**: LISA, LiSA, Covenant (Swedish futurepop), The Kovenant
+(Norwegian black metal, formerly Covenant), Havok, Jupiter and Nirvana each have their own
+sheet, and the similar artists of LISA, Havok, Jupiter and Covenant fit them.
+
+**Limits.** An artist whose page is unknown to MusicBrainz is still found by name for the
+similar artists of a playlist. The homonyms known by MusicBrainz are missing from the sheet
+when it does not answer within 6 s.
+
+## 6. Lessons for the code
 
 - **Changing the format of a cached value removes its fallback.** The first version of the
   votes used new cache keys. When MusicBrainz was down, no genre was left, and Paul
@@ -292,7 +328,7 @@ when a transcription is found. Without an artist, "Gruppa krovi" still gives a c
 - **MusicBrainz must be asked by one process at a time**, as its limit of one request per
   second cannot be shared between processes.
 
-## 6. Explored, not started
+## 7. Explored, not started
 
 - **Sending playlists to ListenBrainz.** Its
   [API](https://listenbrainz.readthedocs.io/en/latest/users/api/playlist.html) can create a

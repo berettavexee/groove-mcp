@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 from . import __version__
 from .cache import cached_items, year_ttl
-from .http import ApiClient
+from .errors import NotFoundError
+from .http import ApiClient, time_limit
 from .matching import normalize
 
 MUSICBRAINZ_API_BASE = "https://musicbrainz.org/ws/2"
@@ -33,6 +34,9 @@ _ISRC_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
 ISRCS_PER_SEARCH = 50
 ARTISTS_PER_SEARCH = 80
 NAMES_PER_SEARCH = 10
+PAGES_PER_REQUEST = 50
+PAGES_SECONDS = 6.0  # without an answer, names are used instead
+DEEZER_PAGE = "https://www.deezer.com/artist/"
 
 RECORDING_INC = (
     "artist-credits",
@@ -458,7 +462,7 @@ def _lacks_votes(profile: dict | None) -> bool:
     return profile is not None and isinstance(profile["tags"], list)
 
 
-def _profile_ttl(profile: dict | None) -> int:
+def _profile_ttl(profile: dict | list | None) -> int:
     return (30 if profile else 7) * 86400
 
 
@@ -476,6 +480,74 @@ async def get_artist_profiles(mbids: Iterable[str]) -> dict[str, ArtistProfile]:
         "musicbrainz", "/artist-profile", mbids, fetch, _profile_ttl, _lacks_votes
     )
     return {k: ArtistProfile(**p) for k, p in profiles.items() if p}
+
+
+async def get_artists_on_deezer(deezer_ids: Iterable[int]) -> dict[int, list[str]]:
+    """MBIDs of the artists who have these pages on Deezer, with a request for every 50.
+
+    This tells homonyms apart, but some of them share a page: there are two Nirvana on
+    the same one. The list is empty when MusicBrainz does not know a page, and the page
+    is missing when MusicBrainz did not answer.
+    """
+
+    async def fetch(ids: list[int]) -> dict[int, list[str]]:
+        found: dict[int, list[str]] = {i: [] for i in ids}
+        for start in range(0, len(ids), PAGES_PER_REQUEST):
+            pages = [
+                f"{DEEZER_PAGE}{i}" for i in ids[start : start + PAGES_PER_REQUEST]
+            ]
+            try:
+                data = await _api.get(
+                    "/url",
+                    {"fmt": "json", "resource": pages, "inc": "artist-rels"},
+                    cache=False,  # each page has its own entry
+                )
+            except NotFoundError:  # none of them
+                continue
+            for url in data.get("urls", [data]):  # a single page is not in a list
+                found[int(url["resource"].removeprefix(DEEZER_PAGE))] = [
+                    r["artist"]["id"] for r in url.get("relations", []) if "artist" in r
+                ]
+        return found
+
+    with time_limit(PAGES_SECONDS):
+        mbids, _ = await cached_items(
+            "musicbrainz", "/deezer-artist", deezer_ids, fetch, _profile_ttl
+        )
+    return mbids
+
+
+async def choose_artist(mbids: list[str]) -> str:
+    """The most famous of the artists who share a page."""
+    if len(mbids) == 1:
+        return mbids[0]
+    famous = _most_famous(mbids, await get_artist_profiles(mbids))
+    return famous.mbid if famous else mbids[0]
+
+
+def _most_famous(
+    mbids: list[str], profiles: dict[str, ArtistProfile]
+) -> ArtistProfile | None:
+    """Among those who share a page, the one with the most votes for its genres."""
+    known = [profiles[m] for m in mbids if m in profiles]
+    return max(known, key=lambda p: sum(p.tags.values()), default=None)
+
+
+async def find_same_artists(names: dict[int, str]) -> dict[int, ArtistProfile]:
+    """The same artists as on Deezer, from their names by Deezer ID.
+
+    The name is only used for those whose page is unknown: it may be that of others.
+    """
+    pages = await get_artists_on_deezer(names)
+    profiles = await get_artist_profiles(m for mbids in pages.values() for m in mbids)
+    found = {
+        deezer_id: artist
+        for deezer_id, mbids in pages.items()
+        if (artist := _most_famous(mbids, profiles))
+    }
+    others = {i: n for i, n in names.items() if i not in found}
+    named = await find_artist_profiles(others.values()) if others else {}
+    return found | {i: named[n] for i, n in others.items() if n in named}
 
 
 async def find_artist_profiles(names: Iterable[str]) -> dict[str, ArtistProfile]:

@@ -73,6 +73,11 @@ def name_similarity(asked: str | None, found: str | None) -> float:
     return max(similarity(asked, name) for name in names)
 
 
+def has_unusual_capitals(name: str) -> bool:
+    """Whether capitals were chosen, as in "LiSA", who is not "LISA"."""
+    return name not in {name.lower(), name.upper(), name.title(), name.capitalize()}
+
+
 def is_led_by(name: str, band: str) -> bool:
     """Whether a band is named after its leader, as "hide with Spread Beaver"."""
     leader = re.escape(" ".join(_fold(name).split()))

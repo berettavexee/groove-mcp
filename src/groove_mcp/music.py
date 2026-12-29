@@ -24,6 +24,7 @@ from .config import settings
 from .errors import MAX_SUGGESTIONS, GrooveError, NotFoundError
 from .http import time_limit
 from .matching import (
+    has_unusual_capitals,
     in_other_alphabet,
     is_led_by,
     name_similarity,
@@ -50,6 +51,10 @@ CANDIDATES = 15
 TRACK_CANDIDATES = 30  # some hits have dozens of versions
 # "Bob Marley" has a page with 500 times fewer fans than "Bob Marley & The Wailers".
 BAND_FANS = 100
+NOTABLE_FANS = 100  # a homonym with fewer fans than this ratio is not worth a word
+MAX_HOMONYMS = 5  # listed with an artist
+MAX_CHECKED = 3  # homonyms on MusicBrainz, with a request for each
+HOMONYM_SECONDS = 6.0
 MAX_BIOGRAPHY = 1500  # characters
 MAX_SONGS = 10  # of an artist, when a title is not found
 SUGGESTION_SECONDS = 8.0
@@ -546,26 +551,76 @@ async def lookup_album(
 # --- Artists ---
 
 
+def _fans(artist: dict) -> int:
+    return artist.get("nb_fan") or 0
+
+
+def _sort_homonyms(artists: list[dict], name: str) -> list[dict]:
+    """Artists with this name, the most likely first.
+
+    Among equally good names, it is the most followed. But someone who writes "LiSA"
+    wants the Japanese singer, unlike with "Lisa" or "LISA".
+    """
+    closeness = {a["id"]: round(name_similarity(name, a["name"]), 2) for a in artists}
+    named = [a for a in artists if closeness[a["id"]] >= 0.8]
+    most = max(map(_fans, named), default=0)
+
+    def likelihood(artist: dict) -> tuple:
+        is_meant = (
+            has_unusual_capitals(name)
+            and artist["name"] == name
+            and _fans(artist) * NOTABLE_FANS >= most
+        )
+        return closeness[artist["id"]], is_meant, _fans(artist)
+
+    return sorted(named, key=likelihood, reverse=True)
+
+
+async def _homonyms_on_deezer(artist: dict) -> list[dict]:
+    """Other artists with the same name, except the obscure ones."""
+    name = artist["name"]
+    try:
+        found = (await deezer.search_data(name, "artist", CANDIDATES))["data"]
+    except GrooveError:
+        return []  # this is only a warning
+    return [
+        {"name": a["name"], "deezer_id": a["id"], "deezer_fans": _fans(a)}
+        for a in _sort_homonyms(found, name)
+        if a["id"] != artist["id"]
+        and similarity(a["name"], name) == 1
+        and _fans(a) * NOTABLE_FANS >= _fans(artist)
+    ]
+
+
+async def _homonyms_on_musicbrainz(name: str, mbid: str | None) -> list[dict]:
+    try:
+        with time_limit(HOMONYM_SECONDS):
+            found = await _search_mb_artists(name)
+    except GrooveError:
+        return []
+    return [
+        {
+            "name": a.name,
+            "disambiguation": a.disambiguation,
+            "country": a.country,
+            "mbid": a.id,
+        }
+        for a in found
+        if a.id != mbid and _has_name(a, name)
+    ]
+
+
 async def find_deezer_artist(name: str, *, or_band: bool = False) -> dict:
     """The artist with this name on Deezer.
 
     With `or_band`, it may be the band of this artist, when most of the songs are there.
     """
     data = await deezer.search_data(name, "artist", CANDIDATES)
-    # Homonyms are common: among equally good names, take the most followed.
-    found = max(
-        (a for a in data["data"] if name_similarity(name, a["name"]) >= 0.8),
-        key=lambda a: (
-            round(name_similarity(name, a["name"]), 2),
-            a.get("nb_fan") or 0,
-        ),
-        default=None,
-    )
+    found = next(iter(_sort_homonyms(data["data"], name)), None)
     if or_band:
         bands = (a for a in data["data"] if is_led_by(name, a["name"]))
-        band = max(bands, key=lambda a: a.get("nb_fan") or 0, default=None)
-        fans = (found.get("nb_fan") or 0) if found else 0
-        if band and (not found or (band.get("nb_fan") or 0) > BAND_FANS * fans):
+        band = max(bands, key=_fans, default=None)
+        if band and (not found or _fans(band) > BAND_FANS * _fans(found)):
             found = band
     if found is None:
         names = [a["name"] for a in data["data"]]
@@ -575,27 +630,81 @@ async def find_deezer_artist(name: str, *, or_band: bool = False) -> dict:
     return found
 
 
-async def _find_mb_artist(name: str) -> musicbrainz.MusicBrainzArtist:
+async def _search_mb_artists(name: str) -> list[musicbrainz.MusicBrainzArtist]:
     result = await musicbrainz.search_artists(
         f"artist:{_quote(name)} OR alias:{_quote(name)}", CANDIDATES
     )
-    # Results are sorted by relevance; an alias may legitimately differ a lot.
-    candidates = result.artists or []
-    found = next(
-        (
-            a
-            for a in candidates
-            if max(similarity(name, n) for n in (a.name, *(a.aliases or []))) >= 0.8
-        ),
-        None,
+    return result.artists or []
+
+
+def _has_name(artist: musicbrainz.MusicBrainzArtist, name: str) -> bool:
+    return any(similarity(name, n) == 1 for n in (artist.name, *(artist.aliases or [])))
+
+
+async def _have_common_album(deezer_id: int, mbid: str, name: str) -> bool:
+    """Whether an artist on Deezer and one on MusicBrainz made the same album."""
+    on_deezer, on_mb = await asyncio.gather(
+        deezer.get_artist_albums_data(deezer_id, 100),
+        musicbrainz.get_artist_release_groups(mbid, "album"),
     )
-    if found is None:
-        names = [n for a in candidates for n in (a.name, *(a.aliases or []))]
-        raise NotFoundError(
-            f"No MusicBrainz artist named {name!r}",
-            [n for n in names if resembles(name, n)],
-        )
-    return await musicbrainz.get_artist(found.id)
+    # Homonyms may both have an album with their name, or a "Best Of".
+    usual = {song_key(t) for t in (name, "Best Of", "Greatest Hits", "Live")}
+    theirs = {song_key(g.title) for g in on_mb["release_groups"] if g.title}
+    return bool({song_key(a["title"]) for a in on_deezer["data"]} & theirs - usual)
+
+
+async def _find_mb_artist(
+    name: str,
+    deezer_id: int | None = None,
+    mbids: list[str] | None = None,
+    has_homonyms: bool = False,
+) -> musicbrainz.MusicBrainzArtist:
+    """An artist on MusicBrainz, who must be the same as the one on Deezer.
+
+    MusicBrainz often knows whose page it is on Deezer (`mbids`). Otherwise, it is the
+    first artist with this name, unless it has another page. When there are homonyms, it
+    also has to have an album in common: no data is better than that of someone else.
+    """
+    if mbids:
+        return await musicbrainz.get_artist(await musicbrainz.choose_artist(mbids))
+    # Results are sorted by relevance; an alias may legitimately differ a lot.
+    candidates = await _search_mb_artists(name)
+    named = [
+        a
+        for a in candidates
+        if max(similarity(name, n) for n in (a.name, *(a.aliases or []))) >= 0.8
+    ]
+    exact = [a for a in named if _has_name(a, name)]
+    in_doubt = has_homonyms or len(exact) > 1
+    for candidate in (exact or named)[:MAX_CHECKED]:
+        artist = await musicbrainz.get_artist(candidate.id)
+        if deezer_id:
+            links = [url for urls in (artist.links or {}).values() for url in urls]
+            if any(musicbrainz.DEEZER_PAGE in url for url in links):
+                continue
+            if in_doubt and not await _have_common_album(deezer_id, artist.id, name):
+                continue
+        return artist
+    if named:
+        raise NotFoundError(f"MusicBrainz seems to only know homonyms of {name!r}")
+    names = [n for a in candidates for n in (a.name, *(a.aliases or []))]
+    raise NotFoundError(
+        f"No MusicBrainz artist named {name!r}",
+        [n for n in names if resembles(name, n)],
+    )
+
+
+async def _find_genius_artist(
+    names: list[str], songs: list[str], has_homonyms: bool
+) -> genius.GeniusArtist:
+    """An artist on Genius, who made one of these songs unless nobody has its name."""
+    if songs:
+        try:
+            return await genius.find_artist(names, songs[0])
+        except NotFoundError:
+            if has_homonyms:
+                raise
+    return await genius.find_artist(names)
 
 
 async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
@@ -608,9 +717,16 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
     """
     limit = max(1, min(limit, 50))
     sources = _Sources()
-    dz, mb_artist = await asyncio.gather(
-        sources.run("deezer", find_deezer_artist(name)),
-        sources.run("musicbrainz", _find_mb_artist(name)),
+    dz = await sources.run("deezer", find_deezer_artist(name))
+    # Not at the same time: the name alone may be that of someone else.
+    homonyms = await _homonyms_on_deezer(dz) if dz else []
+    deezer_ids = [dz["id"], *(h["deezer_id"] for h in homonyms)] if dz else []
+    pages = await musicbrainz.get_artists_on_deezer(deezer_ids)
+    mb_artist = await sources.run(
+        "musicbrainz",
+        _find_mb_artist(dz["name"], dz["id"], pages.get(dz["id"]), bool(homonyms))
+        if dz
+        else _find_mb_artist(name),
     )
     if dz is None and mb_artist is None:
         raise sources.not_found("Artist")
@@ -619,7 +735,7 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
         return None
 
     mbid = mb_artist.id if mb_artist else None
-    top, albums, bio, similar = await asyncio.gather(
+    top, albums, bio, similar, others = await asyncio.gather(
         sources.run("deezer_top", deezer.get_artist_top_data(dz["id"], limit))
         if dz
         else skipped(),
@@ -636,16 +752,31 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
         sources.run("listenbrainz", listenbrainz.get_similar_artists(mbid, limit))
         if mbid
         else skipped(),
+        _homonyms_on_musicbrainz(dz["name"] if dz else name, mbid),
     )
+    described = {a["mbid"]: a for a in others}
+    homonyms = [
+        next(
+            (described.pop(m) for m in pages.get(h["deezer_id"], []) if m in described),
+            {},
+        )
+        | h
+        for h in homonyms
+    ]
+    homonyms += described.values()
     dz = dz or {}
     mb = mb_artist.model_dump() if mb_artist else {}
     names = [dz.get("name"), mb.get("name"), *(mb.get("aliases") or [])]
+    songs = [without_version(t["title"]) for t in (top or {}).get("data", [])]
     # Little-known artists: other sources fill the gaps of the usual ones.
     related, profile = await asyncio.gather(
         sources.run("deezer_related", deezer.get_artist_related(dz["id"], limit))
         if dz and not similar
         else skipped(),
-        sources.run("genius", genius.find_artist([n for n in names if n]))
+        sources.run(
+            "genius",
+            _find_genius_artist([n for n in names if n], songs, bool(homonyms)),
+        )
         if settings.genius_access_token and not bio
         else skipped(),
     )
@@ -666,6 +797,7 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
             "begin_area": mb.get("begin_area"),
             "life_span": mb.get("life_span"),
             "aliases": (mb.get("aliases") or [])[:10],
+            "homonyms": homonyms[:MAX_HOMONYMS],
             "genres": mb.get("genres"),
             "wikipedia": bio.model_dump() if bio else None,
             "genius": {"description": description, "url": profile.url}

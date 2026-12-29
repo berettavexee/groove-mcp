@@ -38,6 +38,10 @@ reissue, and sound just as sure as when it is right. With groove-mcp:
   [ISRC](https://en.wikipedia.org/wiki/International_Standard_Recording_Code), the
   international code of a recording: other catalogs and streaming services can find the
   same recording, rather than one with a similar title.
+- **Artists with the same name are not mixed up.** "Covenant" is a Swedish electronic band,
+  the former name of a Norwegian black metal one, and at least four others. LISA sings in
+  BLACKPINK, LiSA sings anime themes in Japan. Catalogs are matched through the page of the
+  artist on Deezer rather than its name, and the sheet of an artist lists its homonyms.
 - **Foreign titles are less of a puzzle.** A song is often known by a transcription that
   catalogs do not use. groove-mcp suggests the original title:
 
@@ -107,6 +111,10 @@ returns a single record with the IDs needed by the other tools:
 When a name is not found, the closest ones are suggested. For a track, this includes titles
 in another alphabet ("Группа крови" for "Gruppa krovi"), or else songs of the artist.
 `sources` tells what each catalog answered: when one is down, the others still count.
+
+For an artist, `homonyms` lists the others with the same name. Unusual capitals matter:
+"LiSA" is not "LISA". When nothing proves that an artist of MusicBrainz is the one of
+Deezer, neither a link nor an album in common, it is left out if the name has homonyms.
 
 ### Playlists
 `music_playlist_build` makes dozens of requests, but the assistant only receives the

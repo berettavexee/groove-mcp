@@ -190,8 +190,7 @@ class _OpenData:
         self._guests: dict[int, set[str]] = {}
 
     async def load(self) -> None:
-        found = await musicbrainz.find_artist_profiles(self._names.values())
-        self.artists = {i: found[n] for i, n in self._names.items() if n in found}
+        self.artists = await musicbrainz.find_same_artists(self._names)
 
         async def load_similar(artist_id: int) -> None:
             similar, guests = await _played_together(self.artists[artist_id].mbid)

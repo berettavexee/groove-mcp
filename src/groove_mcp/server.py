@@ -106,7 +106,7 @@ async def music_artist_lookup(name: str, lang: str = "en", limit: int = 10):
     """Get everything about an artist in one call, merged from several catalogs.
 
     Returns biography, origin, genres, studio albums, top tracks, similar
-    artists, external links and IDs.
+    artists, external links and IDs. `homonyms` lists others with the same name.
 
     Args:
         name: Artist or band name.

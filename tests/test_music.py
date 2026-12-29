@@ -187,6 +187,158 @@ async def test_artist_lookup(api):
     assert set(artist["sources"].values()) == {"ok"}
 
 
+PAGE = "https://www.deezer.com/artist/"
+KNOWN = {
+    # Deezer ID: number on MusicBrainz, name, aliases, description, fans
+    10: (1, "LISA", [], "BLACKPINK", 600_000),
+    11: (2, "LiSA", ["LISA"], "Japanese pop/rock singer", 145_000),
+    20: (3, "Covenant", [], "Swedish futurepop band", 20_000),
+    21: (4, "The Kovenant", ["Covenant"], "Norwegian metal band", 6_000),
+}
+
+
+def mb_id(number):
+    return f"00000000-0000-0000-0000-{number:012}"
+
+
+def mb_artist(deezer_id, page=None):
+    number, name, aliases, description, _ = KNOWN[deezer_id]
+    links = [{"type": "free streaming", "url": {"resource": page}}] if page else []
+    return {
+        "id": mb_id(number),
+        "name": name,
+        "disambiguation": description,
+        "country": "XX",
+        "aliases": [{"name": a} for a in aliases],
+        "relations": links,
+    }
+
+
+def page_of(deezer_id, *others):
+    """What MusicBrainz knows of a Deezer page, which some homonyms share."""
+    relations = [{"artist": mb_artist(i)} for i in (deezer_id, *others)]
+    return {"resource": f"{PAGE}{deezer_id}", "relations": relations}
+
+
+@pytest.fixture
+def homonyms(api):
+    """Search on MusicBrainz always gives the wrong artist first."""
+    api.add(
+        f"{DEEZER}/search/artist",
+        {"data": [{"id": i, "name": k[1], "nb_fan": k[4]} for i, k in KNOWN.items()]
+         + [{"id": 12, "name": "Lisa", "nb_fan": 2}]},
+    )  # fmt: skip
+    order = [11, 10, 21, 20]
+    api.add(
+        f"{MB}/artist",
+        {"count": 4, "offset": 0, "artists": [mb_artist(i) for i in order]},
+    )
+    for i in KNOWN:
+        api.add(f"{DEEZER}/artist/{i}/top", {"data": []})
+        api.add(f"{DEEZER}/artist/{i}/related", {"data": []})
+        api.add(f"{MB}/artist/{mb_id(KNOWN[i][0])}", mb_artist(i, f"{PAGE}{i}"))
+    api.add(f"{MB}/release-group", {"release-groups": []})
+    api.add("https://labs.api.listenbrainz.org/similar-artists/json", [])
+    api._routes[f"{MB}/url"].clear()
+    return api
+
+
+@pytest.mark.parametrize(
+    ("name", "deezer_id", "other"),
+    [
+        ("LISA", 10, "LiSA"),
+        ("Lisa", 10, "LiSA"),
+        ("LiSA", 11, "LISA"),  # nobody writes it like this by chance
+        ("Covenant", 20, "The Kovenant"),
+    ],
+)
+async def test_homonyms_are_told_apart(homonyms, name, deezer_id, other):
+    homonyms.add(f"{MB}/url", {"urls": [page_of(i) for i in KNOWN]})
+
+    artist = await music.lookup_artist(name)
+
+    number, exact_name, _, description, fans = KNOWN[deezer_id]
+    assert artist["name"] == exact_name
+    assert artist["disambiguation"] == description
+    assert artist["deezer_fans"] == fans
+    assert artist["ids"] == {
+        "deezer_artist": deezer_id,
+        "musicbrainz_artist": mb_id(number),
+    }
+    assert [h["name"] for h in artist["homonyms"]] == [other]
+    assert artist["homonyms"][0]["disambiguation"]
+    # In a single request, whatever the number of homonyms.
+    assert homonyms.urls().count(f"{MB}/url") == 1
+
+
+async def test_the_data_of_a_homonym_is_not_used(homonyms):
+    """MusicBrainz does not know this page, but knows that the others are not it."""
+    homonyms.add(f"{MB}/url", status=404)
+    for i in KNOWN:
+        url = f"{MB}/artist/{mb_id(KNOWN[i][0])}"
+        homonyms._routes[url].clear()
+        homonyms.add(url, mb_artist(i, f"{PAGE}999"))
+
+    artist = await music.lookup_artist("LISA")
+
+    assert artist["ids"] == {"deezer_artist": 10}
+    assert "disambiguation" not in artist
+    assert "homonyms" in artist["sources"]["musicbrainz"]
+    # A description is not given to a page because of its name either.
+    on_deezer, on_musicbrainz = artist["homonyms"][:2]
+    assert on_deezer == {"name": "LiSA", "deezer_id": 11, "deezer_fans": 145_000}
+    assert on_musicbrainz["disambiguation"] == "Japanese pop/rock singer"
+
+
+@pytest.mark.parametrize(
+    ("albums", "found"),
+    [(["Leo-Nine", "Lisa"], True), (["Lisa", "Best Of", "Other"], False)],
+)
+async def test_an_album_tells_homonyms_apart(homonyms, albums, found):
+    """When no page is known. Two artists may have an album with their own name."""
+    homonyms.add(f"{MB}/url", status=404)
+    for i in KNOWN:
+        url = f"{MB}/artist/{mb_id(KNOWN[i][0])}"
+        homonyms._routes[url].clear()
+        homonyms.add(url, mb_artist(i))
+    homonyms._routes[f"{MB}/release-group"].clear()
+    groups = [{"id": mb_id(50 + i), "title": t}
+              for i, t in enumerate(["LEO-NiNE", "LiSA", "Best Of"])]  # fmt: skip
+    homonyms.add(f"{MB}/release-group", {"release-groups": groups})
+    homonyms.add(
+        f"{DEEZER}/artist/11/albums",
+        {"data": [{"id": i, "title": t} for i, t in enumerate(albums)]},
+    )
+
+    artist = await music.lookup_artist("LiSA")
+
+    assert artist["ids"].get("musicbrainz_artist") == (mb_id(2) if found else None)
+
+
+async def test_a_song_tells_homonyms_apart_on_genius(homonyms, monkeypatch):
+    monkeypatch.setattr(settings, "genius_access_token", "tok")
+    homonyms.add(f"{MB}/url", page_of(11))
+    homonyms._routes[f"{DEEZER}/artist/11/top"].clear()
+    homonyms.add(
+        f"{DEEZER}/artist/11/top", {"data": [{"id": 1, "title": "Gurenge (TV Size)"}]}
+    )
+    songs = [("MONEY", 77, "LISA"), ("Gurenge", 88, "LiSA")]
+    hits = [
+        {"result": {"id": i, "title": t, "primary_artist": {"id": i, "name": n}}}
+        for t, i, n in songs
+    ]
+    homonyms.add("https://api.genius.com/search", {"response": {"hits": hits}})
+    homonyms.add(
+        "https://api.genius.com/artists/88",
+        {"response": {"artist": {"id": 88, "name": "LiSA",
+                                 "description": {"plain": "Sings Gurenge"}}}},
+    )  # fmt: skip
+
+    artist = await music.lookup_artist("LiSA")
+
+    assert artist["genius"]["description"] == "Sings Gurenge"
+
+
 async def test_little_known_artist_uses_the_other_sources(api, monkeypatch):
     monkeypatch.setattr(settings, "genius_access_token", "tok")
     api.add(f"{DEEZER}/search/artist", {"data": [{"id": 5, "name": "Daft Punk"}]})

@@ -3,6 +3,7 @@
 import pytest
 
 from groove_mcp.matching import (
+    has_unusual_capitals,
     in_other_alphabet,
     is_led_by,
     is_named,
@@ -155,3 +156,8 @@ def test_is_led_by(name, band, expected):
 )
 def test_in_other_alphabet(asked, found, expected):
     assert in_other_alphabet(asked, found) is expected
+
+
+def test_has_unusual_capitals():
+    assert all(map(has_unusual_capitals, ["LiSA", "BoA", "McFly"]))
+    assert not any(map(has_unusual_capitals, ["lisa", "LISA", "Lisa", "Daft Punk"]))

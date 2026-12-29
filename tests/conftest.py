@@ -78,6 +78,8 @@ class FakeApi:
 @pytest.fixture(autouse=True)
 def api(monkeypatch, tmp_path) -> FakeApi:
     fake = FakeApi()
+    # Unless a test says otherwise, MusicBrainz knows no page of Deezer.
+    fake.add("https://musicbrainz.org/ws/2/url", status=404)
 
     async def sleep(seconds: float) -> None:
         fake.sleeps.append(seconds)

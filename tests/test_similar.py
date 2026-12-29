@@ -73,6 +73,36 @@ async def names(seeds=None, excluded=(), count=10):
     return [a["name"] for a in found]
 
 
+async def test_homonyms_do_not_share_their_similar_artists(known):
+    """The name leads to another Alpha: only the page on Deezer is reliable."""
+    api = known([close(2, "Bravo")])
+    pages = "https://musicbrainz.org/ws/2/url"
+    api._routes[pages].clear()
+    relations = [{"artist": {"id": mbid(n)}} for n in (7, 8)]  # who share the page
+    page = {"resource": "https://www.deezer.com/artist/1", "relations": relations}
+    api.add(pages, {"urls": [page]})
+    api._routes[MB].clear()
+    api.add(MB, {"artists": [
+        profile(7, "Alpha", {"jazz": 1}), profile(8, "Alpha", {"thrash metal": 9}),
+    ]})  # fmt: skip
+
+    assert await names() == ["Bravo"]
+
+    asked = [r.url.params["artist_mbids"] for r in api.requests if LABS in str(r.url)]
+    assert asked == [mbid(8)]
+    queries = [r.url.params["query"] for r in api.requests if MB in str(r.url)]
+    assert queries[0].startswith("arid:")
+
+
+async def test_names_are_used_when_pages_are_not_known(known):
+    api = known([close(2, "Bravo")])
+    pages = "https://musicbrainz.org/ws/2/url"
+    api._routes[pages].clear()
+    api.add(pages, status=503)
+
+    assert await names() == ["Bravo"]
+
+
 async def test_popularity_does_not_make_artists_similar(known):
     api = known(
         [close(2, "Everybody Knows", 200), close(3, "Same Fans", 100)],
@@ -222,7 +252,7 @@ async def test_deezer_answers_for_little_known_artists(api):
     api.add(f"{DEEZER}/artist/1/related", on_deezer("Bravo", "Charlie", "Delta"))
 
     assert await names(excluded={"charlie"}) == ["Bravo", "Delta"]
-    assert len(api.requests) == 3
+    assert len(api.requests) == 4  # two of them to know the artist
 
 
 async def test_known_and_unknown_artists_are_mixed(known):
