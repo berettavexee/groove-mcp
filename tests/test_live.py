@@ -99,6 +99,19 @@ async def test_live_playlist_by_songs_and_lookup_of_their_years():
     assert len(playlist["outside_period"]) == 1
 
 
+async def test_live_suggestions():
+    """Nothing resembles these titles, which are transcriptions."""
+    songs = ["Kino - Gruppa krovi", "Zemfira - Iskala", "Janne Da Arc - Gekkouka"]
+    result = await server.mcp.call_tool(
+        "music_playlist_build", {"tracks": ["Gala - Freed From Desire", *songs]}
+    )
+
+    kino, zemfira, janne = json.loads(result.content[0].text)["not_found"]
+    assert "Группа крови by Кино" in kino["did_you_mean"]
+    assert "искала by земфира" in " ".join(zemfira["did_you_mean"]).casefold()
+    assert "月光花" in janne["songs_of_artist"]
+
+
 async def test_live_playlist_of_a_style():
     result = await server.mcp.call_tool(
         "music_playlist_build", {"style": "city pop", "duration_minutes": 60}

@@ -88,6 +88,18 @@ def resembles(asked: str, found: str) -> bool:
     return a in b or b in a or similarity(asked, found) >= 0.6
 
 
+def _is_latin(text: str) -> bool:
+    return all("LATIN" in unicodedata.name(c, "") for c in text if c.isalpha())
+
+
+def in_other_alphabet(asked: str, found: str) -> bool:
+    """Whether a name may be the transcription of the other: "Kino" and "Кино".
+
+    There is no telling whether it is, but no resemblance is to be expected.
+    """
+    return _is_latin(asked) != _is_latin(found)
+
+
 def _key_words(text: str) -> list[str]:
     found = words(text)
     kept = [w for w in found if w not in _LINKING]

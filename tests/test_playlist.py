@@ -4,9 +4,10 @@ import csv
 from itertools import pairwise
 from pathlib import Path
 
+import httpx
 import pytest
 
-from groove_mcp import config, playlist
+from groove_mcp import config, http, playlist
 from groove_mcp.config import settings
 from groove_mcp.errors import GrooveError, NotFoundError, UpstreamUnavailableError
 
@@ -14,6 +15,7 @@ DEEZER = "https://api.deezer.com"
 MB = "https://musicbrainz.org/ws/2/recording"
 ITUNES = "https://itunes.apple.com/search"
 GENIUS = "https://api.genius.com/search"
+LISTENBRAINZ = "https://labs.api.listenbrainz.org/recording-search/json"
 NAMES = {1: "Alpha", 2: "Bravo", 3: "Charlie", 4: "Delta"}
 
 
@@ -292,6 +294,103 @@ async def test_tracks_that_cannot_be_added_are_reported(songs):
     ]
     with pytest.raises(NotFoundError, match="Did you mean: First by Alpha"):
         await playlist.build(tracks=["Alpha - Nothing Alike"])
+
+
+def recording(title, artist):
+    return {"recording_name": title, "artist_credit_name": artist}
+
+
+async def missing(text):
+    """What is said of a track that is not found, next to one that is."""
+    result = await playlist.build(tracks=["Bravo - Known", text], save=False)
+    assert result["tracks"] == ["Bravo - Known (4:00)"]
+    return result["not_found"][0]
+
+
+@pytest.fixture
+def search(api, monkeypatch):
+    """Answers of Deezer by query; it finds nothing else."""
+    answers = {'artist:"Bravo" track:"Known"': [track(2, 1, "Known")]}
+
+    def reply(request):
+        if request.url.path != "/search/track":
+            return api(request)
+        api.requests.append(request)
+        found = answers.get(request.url.params["q"], [])
+        return httpx.Response(200, json={"data": found})
+
+    transport = httpx.MockTransport(reply)
+    monkeypatch.setattr(
+        http, "_build_client", lambda: httpx.AsyncClient(transport=transport)
+    )
+    return answers
+
+
+KINO = {"id": 1, "name": "Кино"}
+
+
+async def test_a_transcription_is_suggested(api, search):
+    search["Gruppa krovi"] = [
+        track(3, 1, "Gruppa krovi"),
+        track(1, 1, "Группа крови", artist=KINO),
+    ]
+    api.add(LISTENBRAINZ, [])
+    # A homonym, whose songs would be misleading.
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 4, "name": "Kino"}]})
+    api.add(f"{DEEZER}/artist/4/top", sample(track(4, 1, "Other")))
+
+    assert await missing("Kino - Gruppa krovi") == {
+        "name": "Kino - Gruppa krovi",
+        "did_you_mean": ["Группа крови by Кино", "Gruppa krovi by Charlie"],
+    }
+
+
+async def test_listenbrainz_knows_other_transcriptions(api, search):
+    api.add(LISTENBRAINZ, [
+        recording("Искала", "Zемфира"), recording("Искала", "Someone Else"),
+        recording("Iskala", "Zemfira"),
+    ])  # fmt: skip
+    api.add(f"{DEEZER}/search/artist", {"data": []})
+    search["Искала"] = [
+        track(2, 5, "Искала"),
+        track(1, 1, "ИСКАЛА", artist={"id": 1, "name": "Земфира"}),
+    ]
+
+    assert (await missing("Zemfira - Iskala"))["did_you_mean"] == ["ИСКАЛА by Земфира"]
+
+
+async def test_the_songs_of_an_artist_are_listed(api, search):
+    """First those that may be a transcription, which no service may know."""
+    api.add(LISTENBRAINZ, [recording("Gekkouka", "Alpha")])
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Alpha"}]})
+    api.add(f"{DEEZER}/artist/1/top", sample(
+        track(1, 1, "Shining ray"), track(1, 2, "月光花"), track(1, 3, "Wild Fang"),
+        track(1, 4, "月光花 (Live)"), track(1, 5, "心の行方"),
+        *(track(1, n) for n in range(6, 20)),
+    ))  # fmt: skip
+
+    songs = (await missing("Alpha - Gekkouka"))["songs_of_artist"]
+
+    assert songs[:4] == ["月光花", "心の行方", "Shining ray", "Wild Fang"]
+    assert len(songs) == 10
+    with pytest.raises(NotFoundError, match="Songs of this artist: 月光花; "):
+        await playlist.build(tracks=["Alpha - Gekkouka"])
+
+
+async def test_an_artist_and_a_title_the_wrong_way_round(songs):
+    result = await playlist.build(
+        tracks=["Alpha - First", "Second - Bravo"], save=False
+    )
+
+    assert result["not_found"][0]["did_you_mean"] == ["Second by Bravo"]
+    # There is a suggestion: no need to look further.
+    assert set(songs.urls()) == {f"{DEEZER}/search/track"}
+
+
+async def test_suggestions_are_optional(api, search):
+    api.add("*", status=503)
+
+    assert await missing("Alpha - Nothing") == {"name": "Alpha - Nothing"}
 
 
 async def test_artists_complete_the_tracks(catalog):

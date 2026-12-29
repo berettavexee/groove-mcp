@@ -3,7 +3,7 @@
 Results of the tests and explorations made on groove-mcp on 2026-12-29: what was
 measured, what was changed, and what was tried without success.
 
-The work is in three commits:
+The work is in three commits, and in the one that added section 4:
 
 | Commit | Content |
 |---|---|
@@ -11,7 +11,7 @@ The work is in three commits:
 | `d31291e` | Faster playlists for a period |
 | `5a4e912` | Similar artists sorted by the votes of their genres |
 
-At the last commit, 456 offline tests and 27 tests on the real APIs pass.
+With section 4, 468 offline tests and 28 tests on the real APIs pass.
 
 ## Summary
 
@@ -22,6 +22,8 @@ At the last commit, 456 offline tests and 27 tests on the real APIs pass.
   rarely have more than one vote. Counting votes improves similar artists by about 6 %.
 - **Smarter uses of the genres add nothing measurable to the votes**: rarity, merged
   spellings, families of sub-genres, and the genres of the closest artists.
+- **Deezer already knows many transcriptions**, but only when it is asked for the title
+  alone: "Gruppa krovi" finds "Группа крови", but not when "Kino" is added.
 - **Checking a rule on many artists or songs pays off.** Three rules that looked right on
   one example were wrong on others (Indochine, "Purple Rain", "White Silent Night").
 
@@ -203,7 +205,38 @@ Two other approaches were compared by eye only:
   values of the last two gave close scores. The first one was not varied.
 - Results for artists with few votes hardly change, by design.
 
-## 4. Lessons for the code
+## 4. Titles that are not found
+
+Of 24 difficult titles (transcriptions, typos, wrong artists, two invented songs), 13 were
+found and 5 had suggestions. The 6 others had none: the two invented ones, and four
+transcriptions.
+
+What the services know of transcriptions, without MusicBrainz:
+
+| Asked | Deezer, title only | ListenBrainz | Genius |
+|---|---|---|---|
+| Kino - Gruppa krovi | Группа крови, Кино | Группа крови, Кино | a romanized page |
+| Kino - Zvezda po imeni Solntse | another artist | Звезда по имени Солнце, Кино | a romanized page |
+| Zemfira - Iskala | nothing | Искала, Zемфира | nothing |
+| Janne Da Arc - Gekkouka | other artists | only "Gekkouka" | only "Gekkouka" |
+
+MusicBrainz knew neither of the Kino songs nor the one of Zemfira by these names.
+
+When nothing looks like a title, the server now asks ListenBrainz, then Deezer for the
+title alone, and lists the popular songs of the artist, those in another alphabet first.
+Nothing is chosen on its own, as a transcription cannot be verified. Results:
+
+- The right track is the first suggestion for both Kino songs and for Zemfira.
+- No service links "Gekkouka" to 月光花, but it is the first song listed for Janne Da Arc.
+- For a song that Radiohead never made, the real songs of Radiohead are listed.
+- "Title - Artist", the wrong way round, now suggests the right song.
+- The search takes 8 s at most, after that of the other tracks. A list of 119 songs, of
+  which 4 were hard to find, took 18.8 s with an empty cache.
+
+Limits: a homonym hides an artist (Deezer has a French "Kino"), so its songs are left out
+when a transcription is found. Without an artist, "Gruppa krovi" still gives a cover.
+
+## 5. Lessons for the code
 
 - **Changing the format of a cached value removes its fallback.** The first version of the
   votes used new cache keys. When MusicBrainz was down, no genre was left, and Paul
@@ -215,11 +248,8 @@ Two other approaches were compared by eye only:
 - **MusicBrainz must be asked by one process at a time**, as its limit of one request per
   second cannot be shared between processes.
 
-## 5. Explored, not started
+## 6. Explored, not started
 
-- **Titles that are not found.** "Janne Da Arc - Gekkouka" fails without any suggestion,
-  while "Janne Da Arc - 月光花" works. Genius knows the song as "Gekkouka", but does not
-  give the Japanese title in its search results.
 - **Sending playlists to ListenBrainz.** Its
   [API](https://listenbrainz.readthedocs.io/en/latest/users/api/playlist.html) can create a
   playlist (`POST /1/playlist/create`) and export it to another service

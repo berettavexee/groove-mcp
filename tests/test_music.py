@@ -10,6 +10,7 @@ from .conftest import load
 
 DEEZER = "https://api.deezer.com"
 MB = "https://musicbrainz.org/ws/2"
+SEARCH = "https://labs.api.listenbrainz.org/recording-search/json"
 ARTIST = "056e4f3e-d505-4dad-8ec1-d04f521cbb56"
 RECORDING = "60fa767a-d85d-4991-82bc-4294e0b11ae7"
 DISCOVERY = "48117b90-a16e-34ca-a514-19c702df1158"
@@ -115,6 +116,8 @@ async def test_unknown_track(api):
     api.add(f"{DEEZER}/search/track", load("deezer_search_tracks"))
     api.add(f"{MB}/recording", {"count": 0, "offset": 0, "recordings": []})
     api.add("https://lrclib.net/api/get", status=404)
+    api.add(SEARCH, [])
+    api.add(f"{DEEZER}/search/artist", {"data": []})
 
     # Deezer always answers something: a poor match must not be returned.
     with pytest.raises(NotFoundError, match="Track not found"):

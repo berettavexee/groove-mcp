@@ -15,13 +15,21 @@ class GrooveError(RuntimeError):
 
 
 class NotFoundError(GrooveError):
-    """The requested item does not exist upstream, but others look like it."""
+    """The requested item does not exist upstream, but others look like it.
 
-    def __init__(self, message: str, suggestions: Iterable[str] = ()) -> None:
+    `songs` are those of the artist asked for, when no other suggestion is convincing.
+    """
+
+    def __init__(
+        self, message: str, suggestions: Iterable[str] = (), songs: Iterable[str] = ()
+    ) -> None:
         self.reason = message
         self.suggestions = list(dict.fromkeys(suggestions))[:MAX_SUGGESTIONS]
+        self.songs = list(dict.fromkeys(songs))
         if self.suggestions:
             message += f". Did you mean: {'; '.join(self.suggestions)}?"
+        if self.songs:
+            message += f". Songs of this artist: {'; '.join(self.songs)}"
         super().__init__(message)
 
 

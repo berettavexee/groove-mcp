@@ -3,6 +3,7 @@
 import pytest
 
 from groove_mcp.matching import (
+    in_other_alphabet,
     is_led_by,
     is_named,
     main_title,
@@ -138,3 +139,19 @@ def test_simpler_name():
 )
 def test_is_led_by(name, band, expected):
     assert is_led_by(name, band) is expected
+
+
+@pytest.mark.parametrize(
+    ("asked", "found", "expected"),
+    [
+        ("Gruppa krovi", "Группа крови", True),
+        ("Gekkouka", "月光花", True),
+        ("月光花", "Gekkouka", True),
+        ("Zemfira", "Zемфира", True),  # a Latin letter among others
+        ("Gyongyhaju lany", "Gyöngyhajú lány", False),
+        ("Кино", "Группа крови", False),
+        ("1999", "Song 2", False),
+    ],
+)
+def test_in_other_alphabet(asked, found, expected):
+    assert in_other_alphabet(asked, found) is expected

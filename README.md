@@ -21,7 +21,8 @@ returns a single record with the IDs needed by the other tools:
   tracks, similar artists, links
 - `music_playlist_build` — From songs, artists or a style: a playlist saved as a CSV file
 
-When a name is not found, the closest ones are suggested.
+When a name is not found, the closest ones are suggested. For a track, this includes titles
+in another alphabet ("Группа крови" for "Gruppa krovi"), or else songs of the artist.
 `sources` tells what each catalog answered: when one is down, the others still count.
 
 ### Playlists

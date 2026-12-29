@@ -21,8 +21,10 @@ from . import (
     wikipedia,
 )
 from .config import settings
-from .errors import GrooveError, NotFoundError
+from .errors import MAX_SUGGESTIONS, GrooveError, NotFoundError
+from .http import time_limit
 from .matching import (
+    in_other_alphabet,
     is_led_by,
     name_similarity,
     resembles,
@@ -36,6 +38,7 @@ from .versions import (
     is_other_version,
     is_shorter_twin,
     preference,
+    song_key,
     without_version,
 )
 
@@ -47,6 +50,8 @@ TRACK_CANDIDATES = 30  # some hits have dozens of versions
 # "Bob Marley" has a page with 500 times fewer fans than "Bob Marley & The Wailers".
 BAND_FANS = 100
 MAX_BIOGRAPHY = 1500  # characters
+MAX_SONGS = 10  # of an artist, when a title is not found
+SUGGESTION_SECONDS = 8.0
 
 
 class _Sources:
@@ -86,18 +91,31 @@ def _quote(text: str) -> str:
 
 def _suggest(found: list[dict], title: str, artist: str | None) -> list[str]:
     """Tracks or albums of a search sharing the title or the artist asked for."""
-    return [
-        f"{i['title']} by {i['artist']['name']}"
+    similar = [
+        i
         for i in found
         if (
             resembles(title, i["title"])
             or (artist and resembles(artist, i["artist"]["name"]))
+            # "Title - Artist", the wrong way round
+            or (
+                artist
+                and resembles(artist, i["title"])
+                and resembles(title, i["artist"]["name"])
+            )
         )
         and (
             is_imitation(title)
             or not is_imitation(i["title"], (i.get("album") or {}).get("title") or "")
         )
     ]
+    # One version of each is enough.
+    songs = {(song_key(i["title"]), i["artist"]["name"]): i for i in reversed(similar)}
+    return [_describe(i) for i in similar if i in songs.values()]
+
+
+def _describe(track: dict) -> str:
+    return f"{track['title']} by {track['artist']['name']}"
 
 
 def _names(items: list[dict] | None) -> list[str]:
@@ -160,6 +178,82 @@ async def search_deezer_track(title: str, artist: str | None) -> dict:
     if found is None:
         raise NotFoundError("No matching Deezer track", _suggest(tracks, title, artist))
     return found
+
+
+async def _transcriptions(title: str, artist: str | None) -> list[str]:
+    """Tracks of Deezer whose title is in another alphabet, as ListenBrainz knows it.
+
+    For example "Искала" by "Земфира", for "Iskala" by "Zemfira".
+    """
+    names = {
+        (r["recording_name"], r["artist_credit_name"])
+        for r in await listenbrainz.search_recordings(f"{artist or ''} {title}", 5)
+        if in_other_alphabet(title, r["recording_name"])
+        and (
+            not artist
+            or in_other_alphabet(artist, r["artist_credit_name"])
+            or resembles(artist, r["artist_credit_name"])
+        )
+    }
+
+    async def find(title: str, artist: str) -> dict | None:
+        try:
+            return await search_deezer_track(title, artist)
+        except NotFoundError:  # "Zемфира", with a Latin letter, is "Земфира" on Deezer
+            tracks = await deezer.search_data(title, "track", TRACK_CANDIDATES)
+            return _choose_track(tracks["data"], title, artist)
+
+    found = await asyncio.gather(*(find(*name) for name in sorted(names)))
+    return [_describe(track) for track in found if track]
+
+
+async def _same_title(title: str) -> list[str]:
+    """Tracks that Deezer finds by their title only, those in another alphabet first.
+
+    Its search knows many transcriptions: "Gruppa krovi" finds "Группа крови".
+    """
+    tracks = (await deezer.search_data(title, "track", CANDIDATES))["data"]
+    others = [t for t in tracks if in_other_alphabet(title, t["title"])]
+    return [_describe(t) for t in others] + _suggest(tracks, title, None)
+
+
+async def _songs(artist: str, title: str) -> list[str]:
+    """Popular songs of an artist, first those that may be a transcription."""
+    found = await find_deezer_artist(artist, or_band=True)
+    top = (await deezer.get_artist_top_data(found["id"], 50))["data"]
+    songs = {song_key(t["title"]): without_version(t["title"]) for t in reversed(top)}
+    names = sorted(
+        reversed(songs.values()), key=lambda name: not in_other_alphabet(title, name)
+    )
+    return names[:MAX_SONGS]
+
+
+async def suggest_tracks(title: str, artist: str | None) -> tuple[list[str], list[str]]:
+    """Look further for what was meant by a title that nothing resembles.
+
+    The title may be a transcription, be by someone else, or not exist at all. Returns
+    some tracks, and songs of the artist when none of these tracks is convincing.
+    """
+
+    async def optional(call: Awaitable[list[str]]) -> list[str]:
+        try:
+            return await call
+        except GrooveError:
+            return []
+
+    async def nothing() -> list[str]:
+        return []
+
+    with time_limit(SUGGESTION_SECONDS):
+        transcriptions, same_title, songs = await asyncio.gather(
+            optional(_transcriptions(title, artist)),
+            optional(_same_title(title)) if artist else nothing(),
+            optional(_songs(artist, title)) if artist else nothing(),
+        )
+    suggestions = transcriptions + same_title
+    if suggestions and in_other_alphabet(title, suggestions[0]):
+        songs = []  # maybe those of a homonym
+    return list(dict.fromkeys(suggestions))[:MAX_SUGGESTIONS], songs
 
 
 async def _find_deezer_track(title: str, artist: str | None) -> dict:
@@ -242,7 +336,10 @@ async def lookup_track(
         else skipped(),
     )
     if not track and recording is None:
-        raise sources.not_found("Track")
+        error = sources.not_found("Track")
+        if title and not error.suggestions:
+            error = NotFoundError(error.reason, *await suggest_tracks(title, artist))
+        raise error
 
     album = album or {}
     mb = recording.model_dump() if recording else {}

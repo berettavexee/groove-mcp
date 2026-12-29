@@ -18,7 +18,7 @@ from .config import music_dir, settings
 from .errors import GrooveError, NotFoundError
 from .http import time_limit
 from .matching import Song, is_named, normalize, simpler_name
-from .music import find_deezer_artist, search_deezer_track
+from .music import find_deezer_artist, search_deezer_track, suggest_tracks
 from .output import prune
 from .similar import find_similar_artists
 from .versions import (
@@ -404,6 +404,21 @@ async def _find_track(text: str) -> dict:
     return track
 
 
+async def _suggest_for(missing: list[dict]) -> None:
+    """Complete the tracks that are not found, when nothing looks like them.
+
+    This comes after the search of all the tracks, which is more useful.
+    """
+
+    async def suggest(item: dict) -> None:
+        artist, title = _split(item["name"])
+        suggestions, songs = await suggest_tracks(title, artist or None)
+        item |= {"did_you_mean": suggestions, "songs_of_artist": songs}
+
+    unclear = [m for m in missing if m.get("did_you_mean") == []]
+    await asyncio.gather(*(suggest(item) for item in unclear))
+
+
 async def _find_artist(name: str) -> dict:
     return await find_deezer_artist(name, or_band=True)
 
@@ -645,6 +660,7 @@ async def build(
     notes = []
 
     found = await _find_all(listed, _find_track, missing)
+    await _suggest_for(missing)
     chosen = list({t["id"]: t for t in found.values()}.values())
     if dates.requested:
         dates.begin()
@@ -716,8 +732,9 @@ async def build(
             raise GrooveError(errors[0])
         if missing:
             hints = [s for m in missing for s in m["did_you_mean"]]
+            songs = [s for m in missing for s in m.get("songs_of_artist", [])]
             names = ", ".join(m["name"] for m in missing)
-            raise NotFoundError(f"Not found on Deezer: {names}", hints)
+            raise NotFoundError(f"Not found on Deezer: {names}", hints, songs)
         raise NotFoundError("No playable track matches this request on Deezer")
     if dates.approximate:
         notes.append("MusicBrainz is unavailable: some years may be those of reissues")
