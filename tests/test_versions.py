@@ -11,6 +11,7 @@ from groove_mcp.versions import (
     is_unofficial_edit,
     preference,
     song_key,
+    song_keys,
     version_rank,
     without_version,
 )
@@ -168,15 +169,24 @@ def test_the_full_song_is_preferred_to_its_excerpt():
         ("Luvstruck", "luvstruck", False),
         ("Luvstruck 2005 (Klubbheads 2005 Radio Mix)", "luvstruck", True),
         ("Luvstruck 2010 (Marco V Revixed)", "luvstruck", True),
-        ("Lost In Love 2K17 (Julien Creance Radio Edit)", "lost in love", True),
-        ("Come Together - Remastered 2009", "come together", False),
+        ("Lost In Love 2K17 (Julien Creance Radio Edit)", "lostinlove", True),
+        ("Come Together - Remastered 2009", "cometogether", False),
         ("1999", "1999", False),
-        ("Summer of 69", "summer of 69", False),
+        ("Summer of 69", "summerof69", False),
+        ("9 PM (Till I Come)", "9pm", False),
+        ("9Pm (Radio Edit)", "9pm", False),
     ],
 )
 def test_song_key(title, key, remake):
     assert song_key(title) == key
     assert is_remake(title) is remake
+
+
+def test_song_keys():
+    assert song_keys("9PM (Till I Come)") == ("9pm", "9pmtillicome")
+    assert song_keys("9 Pm - Till I Come") == ("9pmtillicome", "9pmtillicome")
+    assert song_keys("Hit (Radio Edit)") == ("hit", "hit")
+    assert song_keys("Hit (feat. Bravo)") == ("hit", "hit")
 
 
 @pytest.mark.parametrize(

@@ -307,6 +307,41 @@ async def missing(text):
     return result["not_found"][0]
 
 
+async def test_a_song_spelt_in_two_ways_is_used_once(api):
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Alpha"}]})
+    api.add(f"{DEEZER}/artist/1/top", sample(
+        track(1, 1, "9PM", rank=5), track(1, 2, "9 Pm (Till I Come)", rank=9),
+        track(1, 3, "Don't Stop"), track(1, 4, "Dont Stop"), track(1, 5, "Don't"),
+        track(1, 6, "9 PM - Till I Come"),
+    ))  # fmt: skip
+    api.add(f"{DEEZER}/search/track", {"data": []})
+
+    result = await playlist.build(artists=["Alpha"], similar=0, save=False)
+
+    assert result["tracks"] == [
+        "Alpha - 9 Pm (Till I Come) (4:00)",
+        "Alpha - Don't Stop (4:00)",
+        "Alpha - Don't (4:00)",
+    ]
+
+
+async def test_a_named_song_is_not_added_again_under_another_spelling(api):
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Alpha"}]})
+    api.add(f"{DEEZER}/artist/1/top", sample(
+        track(1, 2, "9PM (Till I Come)"), track(1, 3, "Other"),
+    ))  # fmt: skip
+    api.add(f"{DEEZER}/search/track", sample(track(1, 1, "9 PM - Till I Come")))
+
+    result = await playlist.build(
+        tracks=["Alpha - 9 PM - Till I Come"], artists=["Alpha"], similar=0, save=False
+    )
+
+    assert result["tracks"] == [
+        "Alpha - 9 PM - Till I Come (4:00)",
+        "Alpha - Other (4:00)",
+    ]
+
+
 @pytest.fixture
 def search(api, monkeypatch):
     """Answers of Deezer by query; it finds nothing else."""
@@ -603,6 +638,86 @@ async def test_reissues_of_old_artists_are_not_trusted(catalog, musicbrainz_is_d
     assert set(result["tracks_per_artist"]) == {"Bravo"}
     itunes = [r.url.params["term"] for r in catalog.requests if ITUNES in str(r.url)]
     assert itunes[0].startswith("Alpha")  # the most doubtful ones come first
+
+
+@pytest.fixture
+def veteran(catalog):
+    """Alpha has old albums: its songs cannot be used without a reliable year."""
+    catalog._routes[f"{DEEZER}/artist/1/albums"].clear()
+    catalog.add(
+        f"{DEEZER}/artist/1/albums", {"data": [{"id": 9, "release_date": "1985-01-01"}]}
+    )
+    return catalog
+
+
+ONE_FAILURE = 4  # attempts before MusicBrainz is considered as down
+
+
+async def build_since_2006(**arguments):
+    return await playlist.build(
+        **{"artists": ["Alpha"], "similar": 0, "duration_minutes": 40, "save": False}
+        | arguments,
+        since=2006,
+    )
+
+
+async def test_musicbrainz_has_another_chance(veteran):
+    for _ in range(ONE_FAILURE):
+        veteran.add(MB, status=503)
+    years = dict.fromkeys(range(1000, 1020), 2010) | {1001: 1985}
+    veteran.add(MB, mb_answer(years))
+
+    result = await build_since_2006()
+
+    assert result["track_count"] == 10
+    assert result["tracks"][0] == "Alpha - Song 0 (4:00, 2010)"
+    assert not [t for t in result["tracks"] if "Song 1 " in t]
+    assert "notes" not in result  # nothing is approximate any more
+
+
+async def test_musicbrainz_is_still_down(veteran):
+    veteran.seconds[MB] = 2
+    veteran.add(MB, status=503)
+
+    with pytest.raises(NotFoundError):
+        await build_since_2006()
+
+    assert veteran.urls().count(MB) > ONE_FAILURE
+    assert veteran.elapsed < playlist.BUILD_SECONDS
+
+
+async def test_no_other_chance_without_time(veteran):
+    veteran.seconds[MB] = 40
+    veteran.add(MB, status=503)
+
+    with pytest.raises(NotFoundError):
+        await build_since_2006()
+
+    assert veteran.urls().count(MB) == 1
+
+
+async def test_no_other_chance_when_the_playlist_is_long_enough(veteran):
+    veteran.add(MB, status=503)
+
+    result = await build_since_2006(artists=["Alpha", "Bravo"])
+
+    assert result["tracks_per_artist"] == {"Bravo": 10}
+    assert veteran.urls().count(MB) == ONE_FAILURE
+    assert "MusicBrainz is unavailable" in result["notes"][0]
+
+
+async def test_another_chance_after_the_named_songs(veteran):
+    """MusicBrainz was down for them: no song of Alpha was even considered."""
+    veteran.add(f"{DEEZER}/search/track", sample(track(2, 0)))
+    for _ in range(ONE_FAILURE):
+        veteran.add(MB, status=503)
+    veteran.add(MB, mb_answer(dict.fromkeys(range(1000, 1020), 2010)))
+
+    result = await build_since_2006(tracks=["Bravo - Song 0"], duration_minutes=20)
+
+    assert result["tracks_per_artist"] == {"Alpha": 4, "Bravo": 1}
+    # The year of the first song is still the one found without MusicBrainz.
+    assert "MusicBrainz is unavailable" in result["notes"][0]
 
 
 def genius_answer(*songs):

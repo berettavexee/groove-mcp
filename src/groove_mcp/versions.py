@@ -19,6 +19,7 @@ TWIN_POPULARITY = 0.6
 _PART = re.compile(
     r"\s*[(\[（【]([^()\[\]（）【】]*)[)\]）】]|\s+[-–—]\s+([^()\[\]（）【】]+)"
 )
+_BRACKET = re.compile(r"[()\[\]（）【】]")
 _ORIGIN = frozenset({"feat", "ft", "featuring", "with", "from"})
 _SOUNDTRACK = frozenset({"soundtrack", "ost"})
 
@@ -93,9 +94,18 @@ def song_key(title: str) -> str:
     """What the titles of all the versions of a song have in common.
 
     "Luvstruck 2010" is a new version of "Luvstruck". This only makes sense among the
-    songs of an artist: "Disco 2000" is not the "Disco" of someone else.
+    songs of an artist: "Disco 2000" is not the "Disco" of someone else. Spaces do not
+    matter: "9PM" and "9 PM" are the same song.
     """
-    return _REMAKE.sub("", normalize(without_version(title)))
+    return _REMAKE.sub("", normalize(without_version(title))).replace(" ", "")
+
+
+def song_keys(title: str) -> tuple[str, str]:
+    """Keys of a song without and with its subtitle, if it is in brackets.
+
+    Together, they tell that "9 PM - Till I Come" is "9PM (Till I Come)".
+    """
+    return song_key(title), song_key(_BRACKET.sub(" ", without_version(title)))
 
 
 def is_remake(title: str) -> bool:

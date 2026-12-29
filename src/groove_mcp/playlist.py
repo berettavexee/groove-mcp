@@ -30,7 +30,7 @@ from .versions import (
     is_shorter_twin,
     is_unofficial_edit,
     preference,
-    song_key,
+    song_keys,
     version_rank,
     without_version,
 )
@@ -41,6 +41,8 @@ MIN_SECONDS, MAX_SECONDS = 60, 600  # neither interludes nor whole concerts
 BUILD_SECONDS = 45.0  # MCP clients often give up after a minute
 MIN_DATING_SECONDS = 15.0  # however long it took to find the artists
 ROUND_SECONDS = 5.0  # with less time left, nothing more can be dated
+RETRY_SECONDS = 10.0  # with less time left, MusicBrainz has no other chance
+ENOUGH = 0.9  # of the duration asked for
 LOOKAHEAD = 40  # tracks dated in advance, among artists out of the period
 SPARE_RATIO = 1.5  # duration dated, compared to the duration needed
 DEFAULT_MINUTES = 120
@@ -97,8 +99,10 @@ def _playable(tracks: list[dict], artist_id: int) -> list[dict]:
             distance = max(distance, 2)
         return distance, unpopularity
 
+    keys = [song_keys(track["title"]) for track in tracks]
+    without_subtitle = {long: short for short, long in keys if long != short}
     kept: dict[str, dict] = {}
-    for track in tracks:
+    for track, (key, _) in zip(tracks, keys, strict=True):
         album = (track.get("album") or {}).get("title") or ""
         if (
             track["artist"]["id"] == artist_id  # not a guest on someone else's song
@@ -111,7 +115,7 @@ def _playable(tracks: list[dict], artist_id: int) -> list[dict]:
             and not _LIVE_ALBUM.search(album)
             and not _CHRISTMAS.search(f"{track['title']} / {album}")
         ):
-            name = song_key(track["title"])
+            name = without_subtitle.get(key, key)
             if name not in kept or order(track) < order(kept[name]):
                 kept[name] = track  # at the place of the first version
     return list(kept.values())
@@ -244,8 +248,9 @@ class _Dates:
         self.since = since or 0
         self.until = until or 9999
         self.requested = bool(since or until)
-        self.approximate = False  # MusicBrainz is down
-        self.unverified = False  # tracks were given up
+        self.is_down = False  # MusicBrainz, the last time that it was asked
+        self.hasty: set[int] = set()  # tracks dated without it, when it was down
+        self.given_up: set[int] = set()  # tracks that nobody could date
         self.years: dict[int, int | None] = {}
         self.veterans: set[int] = set()  # artists with albums older than the period
 
@@ -262,7 +267,7 @@ class _Dates:
     def allows(self, track: dict) -> bool:
         """Whether a track is in the period, or may be when it is not dated yet."""
         if track["id"] not in self.years:
-            return not (self.approximate and self._is_veteran(track))
+            return not (self.is_down and self._is_veteran(track))
         return self.since <= (self.years[track["id"]] or -1) <= self.until
 
     async def load(self, tracks: list[dict]) -> None:
@@ -280,14 +285,43 @@ class _Dates:
     ) -> tuple[dict[int, dict], dict[str, int | None]]:
         """What Deezer knows of tracks, then the years that MusicBrainz gives."""
         found = await deezer.get_identities(t["id"] for t in tracks)
-        by_isrc: dict[str, int | None] = {}
-        if not self.approximate:  # else it is down: do not wait for it again
-            with time_limit(self._time_left() / 2):  # the others need time too
-                by_isrc, answered = await musicbrainz.get_release_years(
-                    i["isrc"] for i in found.values()
-                )
-            self.approximate = not answered
-        return found, by_isrc
+        # When it is down, do not wait for it in each round: see `ask_again`.
+        return found, {} if self.is_down else await self._ask_musicbrainz(found)
+
+    async def _ask_musicbrainz(
+        self, identities: dict[int, dict]
+    ) -> dict[str, int | None]:
+        with time_limit(self._time_left() / 2):  # the others need time too
+            by_isrc, answered = await musicbrainz.get_release_years(
+                i["isrc"] for i in identities.values()
+            )
+        self.is_down = not answered
+        return by_isrc
+
+    async def ask_again(self, tracks: list[dict]) -> bool:
+        """Give MusicBrainz another chance to date tracks, if there is time.
+
+        It is often saturated for some seconds only. Returns whether it answers now:
+        what was decided without it is then forgotten, and is to be loaded again.
+        """
+        if not (self.is_down and tracks) or self._time_left() < RETRY_SECONDS:
+            return False
+        ids = {t["id"] for t in tracks}
+        with time_limit(self._time_left()):
+            await self._ask_musicbrainz(await deezer.get_identities(ids))
+        if self.is_down:
+            return False
+        for track_id in ids & self.hasty:
+            del self.years[track_id]
+        self.hasty -= ids
+        self.given_up -= ids
+        return True
+
+    def replace(self, old: dict, new: dict) -> None:
+        """Use another version of a track, which has the same original year."""
+        self.years.setdefault(new["id"], self.years.get(old["id"]))
+        if old["id"] in self.hasty:
+            self.hasty.add(new["id"])
 
     async def _load(self, tracks: list[dict], only_sure: bool = False) -> None:
         # Whatever MusicBrainz says, the songs of the oldest artists are checked with
@@ -329,11 +363,13 @@ class _Dates:
                 isrc not in by_isrc or (doubt(track) and _song(track) not in by_name)
             ):
                 continue  # there is more to learn from a request
+            if self.is_down and isrc not in by_isrc:
+                self.hasty.add(track["id"])
             named = by_name.get(_song(track))
             known = [y for y in (by_isrc.get(isrc), named) if y]
             if is_unsafe(track) and not named:
                 self.years[track["id"]] = None
-                self.unverified = True
+                self.given_up.add(track["id"])
                 continue
             self.years[track["id"]] = _original_year(
                 year, min(known, default=None), isrc
@@ -555,6 +591,7 @@ async def _fill(
     """
     dates.begin()
     pools = await dates.without_old([p for p in pools if p[1]])
+    everything = [(weight, pool.copy()) for weight, pool in pools]
     if dates.requested:
         await dates.recall([t for _, pool in pools for t in pool])
         pools = [(w, [t for t in pool if dates.allows(t)]) for w, pool in pools]
@@ -589,9 +626,8 @@ async def _fill(
         for old in unchecked:
             # A remix may be much more recent than the original, to be dated then.
             if old["id"] in replaced and version_rank(old["title"]) < 2:
-                new_id = replaced[old["id"]]["id"]
-                dates.years.setdefault(new_id, dates.years.get(old["id"]))
-        for _, pool in pools:
+                dates.replace(old, replaced[old["id"]])
+        for _, pool in (*pools, *everything):
             pool[:] = [replaced.get(t["id"], t) for t in pool]
         return bool(replaced)
 
@@ -601,6 +637,18 @@ async def _fill(
         if not dates.requested or not undated:
             if await use_usual_versions(tracks):
                 continue  # they are shorter, so there may be room for more
+            if total + sum(t["duration"] for t in tracks) < ENOUGH * target:
+                # Many tracks may have been left out because MusicBrainz was down.
+                first = _arrange(everything, target * SPARE_RATIO, total)
+                left_out = [t for t in first if t["id"] not in dates.years]
+                hasty = [t for _, p in everything for t in p if t["id"] in dates.hasty]
+                if await dates.ask_again(hasty + left_out[:LOOKAHEAD]):
+                    pools = [
+                        (w, [t for t in pool if dates.allows(t)])
+                        for w, pool in everything
+                    ]
+                    late = dates.is_late()
+                    continue
             exhausted = len(tracks) == sum(len(pool) for _, pool in pools)
             return tracks, "Not enough tracks: add artists" if exhausted else ""
         if late:
@@ -667,7 +715,9 @@ async def build(
         await dates.load(chosen)
         if any(t["id"] not in dates.years for t in chosen):
             notes.append("Some tracks are not dated yet: ask again to check them")
-    already = {(t["artist"]["id"], song_key(t["title"])) for t in chosen}
+    already = {
+        (t["artist"]["id"], key) for t in chosen for key in song_keys(t["title"])
+    }
     left_out = []
     if chosen and duration_minutes is not None:
         # Those out of the period are the first to go, then the last ones.
@@ -714,7 +764,9 @@ async def build(
                 [
                     t
                     for t in pool
-                    if (t["artist"]["id"], song_key(t["title"])) not in already
+                    if already.isdisjoint(
+                        (t["artist"]["id"], key) for key in song_keys(t["title"])
+                    )
                 ],
             )
             for weight, pool in pools
@@ -723,8 +775,8 @@ async def build(
         added, shortage = await _fill(pools, target, total, dates)
         chosen += added
         total += sum(t["duration"] for t in added)
-        if shortage and total < 0.9 * target:
-            if dates.unverified:
+        if shortage and total < ENOUGH * target:
+            if dates.given_up:
                 shortage = "Some tracks could not be dated: ask again in a minute"
             notes.append(shortage)
     if not chosen:
@@ -736,7 +788,7 @@ async def build(
             names = ", ".join(m["name"] for m in missing)
             raise NotFoundError(f"Not found on Deezer: {names}", hints, songs)
         raise NotFoundError("No playable track matches this request on Deezer")
-    if dates.approximate:
+    if dates.is_down or dates.hasty:
         notes.append("MusicBrainz is unavailable: some years may be those of reissues")
 
     name = (name or "").strip() or " ".join(

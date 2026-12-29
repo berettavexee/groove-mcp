@@ -146,7 +146,8 @@ for a new song.
 
 As many clients give up after a minute, dating stops after about 45 seconds. The playlist
 then has the tracks dated so far, and `notes` says to ask again if there are too few: what
-was found is in the cache, so the next call goes further.
+was found is in the cache, so the next call goes further. When MusicBrainz is saturated and
+leaves the playlist too short, it gets another chance if at least 10 seconds are left.
 
 The CSV file has the ISRC of each track, and can be imported into a streaming account
 with services such as TuneMyMusic or Soundiiz. It is written to your music folder

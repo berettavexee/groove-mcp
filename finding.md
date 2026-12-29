@@ -3,7 +3,7 @@
 Results of the tests and explorations made on groove-mcp on 2026-12-29: what was
 measured, what was changed, and what was tried without success.
 
-The work is in four commits, and in the one that added "One song, two spellings":
+The work is in these commits, and in the one that added "Another chance for MusicBrainz":
 
 | Commit | Content |
 |---|---|
@@ -11,8 +11,9 @@ The work is in four commits, and in the one that added "One song, two spellings"
 | `d31291e` | Faster playlists for a period |
 | `5a4e912` | Similar artists sorted by the votes of their genres |
 | `3cfd1d6` | Suggestions for the titles that are not found |
+| `5219bfb` | The usual version of the songs spelt in two ways |
 
-At the last commit, 471 offline tests and 28 tests on the real APIs pass.
+At the last commit, 481 offline tests and 28 tests on the real APIs pass.
 
 ## Summary
 
@@ -63,6 +64,25 @@ and iTunes waited for each other.
   the overlap of the steps saved about 13.7 s.
 - The years already in the cache are read for all the candidates before the choice. The
   gain of this change alone was not measured.
+
+### Another chance for MusicBrainz
+
+When MusicBrainz failed once, it was not asked again for that playlist, and the undated
+songs of old artists were left out. This explains the playlist of 47 minutes above.
+
+It now has another chance when the playlist is shorter than 90 % of what was asked, and at
+least 10 s are left. If it answers, the songs left out are considered again, and those
+dated without it are dated again. A playlist that is long enough does not wait.
+
+Indochine and 5 similar artists since 2010, 60 minutes, with an empty cache and the first 4
+requests of years made to fail (one run each):
+
+| Version | Time | Result |
+|---|---|---|
+| Before | 25.8 s | 12 tracks, 50:27 |
+| Another chance | 40.0 s | 15 tracks, 1:02:00 |
+
+The price is time: when MusicBrainz stays down, a short playlist takes longer for nothing.
 
 ### Speed of each service
 
@@ -130,6 +150,12 @@ Titles that only differ by their spaces are now equally close to the request. Th
 the 3 songs, and changes none of the 120 others. Two wider rules were dropped: tolerating
 more differences could mix "White Christmas Pt. 1" and "Pt. 2", and ignoring spaces in all
 the comparisons loses right matches at the threshold of 0.9 used to date songs.
+
+The same songs were also used twice in a playlist: "Mimimi" and "Mi Mi Mi", or "9Pm (Till I
+Come)" and "9 Pm - Till I Come". Spaces are now ignored there too, and a subtitle after a
+dash is recognized when another title has it in brackets. On 13,879 cached tracks, the
+second rule merges 4 more pairs: three are the same song, the last one two mixes of a
+piece for ballet lessons. "9 PM - Till I come >The U.K. Mixes<" still counts as another.
 
 ### Christmas songs
 
@@ -274,10 +300,6 @@ when a transcription is found. Without an artist, "Gruppa krovi" still gives a c
   (`POST /1/playlist/{playlist_mbid}/export/{service}`). Both need a token, and each track
   needs a MusicBrainz recording ID. The documentation does not list the services. None of
   this was tried.
-- **The same song twice in a playlist.** Two spellings of a title, such as "9PM" and "9 PM"
-  of ATB, still count as two songs when repeated songs are removed.
-- **When MusicBrainz fails during the first round**, it is not asked again for that
-  playlist, even if there is time left. This explains the playlist of 47 minutes above.
 
 ## Reproducing the measures
 
