@@ -18,11 +18,37 @@ merges **Deezer**, **MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **i
 
 - **One question, one answer.** A single call queries several catalogs, matches the
   results, and returns one record: album, original date, label, genres, credits, cover.
-- **Playlists that exist.** Every track is found on Deezer, in the version people know, and
-  saved with its ISRC in a CSV file, ready to import into a streaming account.
+- **Playlists ready to import.** Songs, artists or a style become a CSV file, which services
+  such as TuneMyMusic or Soundiiz send to your streaming account.
 - **No account needed.** Everything but Genius and Last.fm works without any key.
 - **Easy on the services.** Requests are spaced and cached, and when a catalog is down, the
   others still answer.
+
+## Why not just ask the assistant?
+
+On its own, an assistant answers from memory. It may invent a song, or give the year of a
+reissue, and sound just as sure as when it is right. With groove-mcp:
+
+- **Invented songs stay out of your playlists.** Every track is looked up on Deezer. Ask for
+  "Radiohead - Purple Elephant Sunrise", which does not exist: it comes back as not found,
+  along with real songs of Radiohead.
+- **Facts come from recognized catalogs.** Dates, credits and genres are those of
+  MusicBrainz, Deezer and the others, and `sources` tells which ones answered.
+- **The data can be reused.** Tracks come with their
+  [ISRC](https://en.wikipedia.org/wiki/International_Standard_Recording_Code), the
+  international code of a recording: other catalogs and streaming services can find the
+  same recording, rather than one with a similar title.
+- **Foreign titles are less of a puzzle.** A song is often known by a transcription that
+  catalogs do not use. groove-mcp suggests the original title:
+
+  | You ask for | It suggests |
+  |---|---|
+  | Kino - Gruppa krovi | Группа крови by Кино |
+  | Zemfira - Iskala | ИСКАЛА by Земфира |
+  | YOASOBI - Yoru ni Kakeru | 夜に駆ける by YOASOBI |
+
+The assistant still writes the final answer, and catalogs have mistakes of their own. But
+there is now something to check it against.
 
 ## Quick start
 
