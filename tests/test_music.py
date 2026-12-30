@@ -504,3 +504,69 @@ async def test_close_names_are_suggested(api):
         await music.lookup_artist("Aisagasu")
     with pytest.raises(NotFoundError, match=r"mean: x by aisagasu eye shadow\?$"):
         await music.lookup_track("Eye Shadow", "Aisagasu")
+
+
+def found_albums(*albums):
+    """Results of a search, from (title, artist) or (title, artist, type)."""
+    return {"data": [
+        {"id": i, "title": title, "artist": {"id": 1, "name": artist},
+         "record_type": kind[0] if kind else "album"}
+        for i, (title, artist, *kind) in enumerate(albums)
+    ]}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("asked", "albums", "expected"),
+    [
+        # The original edition, unless another one is asked for.
+        ("Midnights", ["Midnights (3am Edition)", "Midnights"], "Midnights"),
+        (
+            "Midnights (3am Edition)",
+            ["Midnights", "Midnights (3am Edition)"],
+            "Midnights (3am Edition)",
+        ),
+        ("Stage Four", ["Stage Four (Deluxe Edition)"], "Stage Four (Deluxe Edition)"),
+        ("Alfredo", ["Alfredo 2", "Alfredo"], "Alfredo"),
+        # What people add to a title, or write in another way.
+        ("Un Verano Sin Ti (A Summer Without You)", ["Un Verano Sin Ti"], None),
+        ("All Born Screaming / Todos Nacen Gritando", ["All Born Screaming"], None),
+        ("What We Drew (우리가 그려왔던)", ["WHAT WE DREW 우리가 그려왔던"], None),
+        ("★ (Blackstar)", ["Blackstar"], None),
+    ],
+)
+async def test_the_edition_of_an_album(api, asked, albums, expected):
+    found = found_albums(*((title, "Someone") for title in albums))
+    api.add(f"{DEEZER}/search/album", found)
+
+    album = await music.search_deezer_album(asked, "Someone")
+
+    assert album["title"] == (expected or albums[0])
+
+
+async def test_an_album_is_preferred_to_its_single(api):
+    single, album = ("Starboy", "The Weeknd", "single"), ("Starboy", "The Weeknd")
+    api.add(f"{DEEZER}/search/album", found_albums(single, album))
+    assert (await music.search_deezer_album("Starboy", "The Weeknd"))["id"] == 1
+
+
+async def test_a_simpler_search_finds_an_album(api):
+    api.add(f"{DEEZER}/search/album", {"data": []})
+    api.add(f"{DEEZER}/search/album", found_albums(("Kumoyo Island", "Kikagaku Moyo")))
+
+    await music.search_deezer_album("Kumoyo Island (雲)", "Kikagaku Moyo (幾何学模様)")
+
+    assert api.params()["q"] == "Kikagaku Moyo Kumoyo Island"
+
+
+async def test_the_same_title_by_someone_else_is_only_suggested(api):
+    others = found_albums(("Diamond Jubilee", "Bent Denim"))
+    api.add(f"{DEEZER}/search/album", others)
+
+    with pytest.raises(NotFoundError) as error:
+        await music.search_deezer_album("Diamond Jubilee", "Cindy Lee")
+
+    assert error.value.suggestions == ["Diamond Jubilee by Bent Denim"]
+    assert [r.url.params["q"] for r in api.requests] == [
+        "Cindy Lee Diamond Jubilee",
+        "Diamond Jubilee",
+    ]

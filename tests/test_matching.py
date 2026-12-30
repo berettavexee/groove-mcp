@@ -3,6 +3,7 @@
 import pytest
 
 from groove_mcp.matching import (
+    credit_similarity,
     has_unusual_capitals,
     in_other_alphabet,
     is_described,
@@ -208,3 +209,24 @@ def test_is_same_artist(name, other, expected):
 )
 def test_is_described(precision, expected):
     assert is_described(precision, ["Japanese visual kei band", None, "JP"]) is expected
+
+
+@pytest.mark.parametrize(
+    ("asked", "found", "credited"),
+    [
+        ("Tom Misch & Yussef Dayes", "Tom Misch", True),
+        ("Chelsea Wolfe and Converge", "Converge", True),
+        ("Tyler, The Creator", "Tyler, The Creator", True),
+        ("Skee Mask", "Samia", False),
+        ("Nick Cave & Warren Ellis", "Nick Drake", False),
+        ("Tom Misch & Yussef Dayes", None, False),
+    ],
+)
+def test_one_of_the_artists_may_be_credited_alone(asked, found, credited):
+    assert (credit_similarity(asked, found) >= 0.9) is credited
+
+
+def test_the_full_credit_is_better_than_a_part_of_it():
+    asked = "Florence & The Machine"
+
+    assert credit_similarity(asked, "The Machine") < credit_similarity(asked, asked)

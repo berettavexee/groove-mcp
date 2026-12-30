@@ -24,16 +24,19 @@ from .config import settings
 from .errors import MAX_SUGGESTIONS, GrooveError, NotFoundError
 from .http import time_limit
 from .matching import (
+    credit_similarity,
     has_unusual_capitals,
     in_other_alphabet,
     is_described,
     is_led_by,
+    main_title,
     name_similarity,
     normalize,
     resembles,
     similarity,
     split_precision,
     track_score,
+    words,
 )
 from .musicbrainz import credit_name
 from .output import prune
@@ -432,18 +435,47 @@ async def lookup_track(
 # --- Albums ---
 
 
+def _simple_title(title: str) -> str:
+    """Album title without quotes, nor the translation that some people add to it.
+
+    For example "All Born Screaming / Todos Nacen Gritando".
+    """
+    return main_title(title).replace('"', " ").split(" / ")[0].strip() or title
+
+
+def _album_score(album: dict, title: str, artist: str | None) -> float:
+    """Score an album, preferring the edition asked for, or else the original one."""
+    simple = _simple_title(title)
+    # The catalog may have "WHAT WE DREW 우리가 그려왔던", without the brackets.
+    spellings = title, simple, " ".join(words(title))
+    score = max(track_score(t, None, album["title"], None) for t in spellings)
+    if artist:
+        score = min(score, credit_similarity(artist, album["artist"]["name"]))
+    if words(album["title"]) != words(title):
+        score -= 0.01 if words(album["title"]) == words(simple) else 0.02
+    if album.get("record_type") == "single":  # often has the title of the album
+        score -= 0.03
+    return score
+
+
+async def search_deezer_album(title: str, artist: str | None) -> dict:
+    """Best match for an album, as found in search results."""
+    simple = _simple_title(title)
+    queries = [
+        f"{artist} {title}" if artist else title,
+        f"{main_title(artist)} {simple}" if artist else simple,
+        simple,  # at least, there will be something to suggest
+    ]
+    albums: list[dict] = []
+    for query in dict.fromkeys(queries):
+        albums += (await deezer.search_data(query, "album", CANDIDATES))["data"]
+        if found := _best(albums, lambda a: _album_score(a, title, artist)):
+            return found
+    raise NotFoundError("No matching Deezer album", _suggest(albums, title, artist))
+
+
 async def _find_deezer_album(title: str, artist: str | None) -> dict:
-    data = await deezer.search_data(
-        f"{artist} {title}" if artist else title, "album", CANDIDATES
-    )
-    found = _best(
-        data["data"],
-        lambda a: track_score(title, artist, a["title"], a["artist"]["name"]),
-    )
-    if found is None:
-        raise NotFoundError(
-            "No matching Deezer album", _suggest(data["data"], title, artist)
-        )
+    found = await search_deezer_album(title, artist)
     return await deezer.get_album_data(found["id"])
 
 

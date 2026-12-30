@@ -11,6 +11,7 @@ SAME_SONG = 0.9  # score above which a candidate is the song, or a version of it
 _FEATURING = re.compile(r"\b(?:feat|ft|featuring)\b.*", re.IGNORECASE)
 _BRACKETS = re.compile(r"[(\[].*?[)\]]")
 _NOT_WORD = re.compile(r"[^\w]+")
+_JOINED = re.compile(r"\s*[,&+]\s*|\s+(?:/|and|et|with|x)\s+", re.IGNORECASE)
 
 # Words marking an alternate version; ignored by the title comparison itself.
 _VERSION = re.compile(
@@ -75,6 +76,16 @@ def name_similarity(asked: str | None, found: str | None) -> float:
     """
     names = [found, *re.findall(r"[(\[](.+?)[)\]]", found or "")]
     return max(similarity(asked, name) for name in names)
+
+
+def credit_similarity(asked: str | None, found: str | None) -> float:
+    """Similarity of artist names, when only one of several may be credited.
+
+    For example "Tom Misch & Yussef Dayes", whose album is by "Tom Misch" on Deezer.
+    """
+    alone = {normalize(name) for name in _JOINED.split(asked or "") if name}
+    by_one = 0.95 if found and normalize(found) in alone else 0.0
+    return max(name_similarity(asked, found), by_one)
 
 
 def has_unusual_capitals(name: str) -> bool:
