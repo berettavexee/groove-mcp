@@ -36,6 +36,7 @@ from .output import prune
 from .similar import find_similar_artists
 from .versions import (
     has_version,
+    is_censored,
     is_imitation,
     is_long,
     is_other_version,
@@ -94,6 +95,7 @@ _REISSUE = re.compile(
 _LIVE_ALBUM = re.compile(r"\blive (?:at|in|from|on)\b|\bunplugged\b", re.I)
 # "12. Artist - Album (1997) (58.20)": the rank, the year and the score of a chart.
 _CHART_NOTES = re.compile(r"^\d+[.)]\s+|(?:\s*\(\d+(?:\.\d+)?\))+$")
+_CHART_YEAR = re.compile(r"\(((?:19|20)\d\d)\)(?:\s*\(\d+(?:\.\d+)?\))?$")
 
 
 Pool = tuple[int, list[dict]]  # weight of an artist, and its tracks
@@ -490,8 +492,10 @@ async def _find_album(text: str) -> list[dict]:
         return sum(t.get("rank") or 0 for t in tracks[:5])
 
     artist, title = _split(_CHART_NOTES.sub("", text))
+    dated = _CHART_YEAR.search(text)
+    year = int(dated[1]) if dated else None
     # Nearly everyone may listen to the same one, when Deezer has an album twice.
-    copies = (await search_deezer_album(title, artist or None))[:MAX_COPIES]
+    copies = (await search_deezer_album(title, artist or None, year))[:MAX_COPIES]
     answers = await asyncio.gather(*map(load, copies), return_exceptions=True)
     tracks = max(_successes(answers), key=popularity)
     if not tracks:
@@ -583,8 +587,12 @@ async def _pools(
 
 
 async def _usual_version(track: dict) -> dict:
-    """The version that people know of a long or remixed track, if there is one."""
-    if not (is_long(track) or version_rank(track["title"], track["album"]["title"])):
+    """The version that people know of a long, remixed or censored track, if any."""
+    if not (
+        is_long(track)
+        or is_censored(track)
+        or version_rank(track["title"], track["album"]["title"])
+    ):
         return track
     title, artist = without_version(track["title"]), track["artist"]
     try:

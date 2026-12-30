@@ -617,6 +617,24 @@ async def test_albums_may_come_from_a_chart(albums, line):
     assert albums.requests[0].url.params["q"] == "Alpha Debut"
 
 
+@pytest.mark.parametrize(
+    "line", ["Alpha - Alpha (2016)", "3. Alpha - Alpha (2016) (7.38)", "Alpha - Alpha"]
+)
+async def test_the_year_chooses_between_albums_of_the_same_name(api, line):
+    artist = {"artist": {"id": 1, "name": "Alpha"}}
+    api.add(f"{DEEZER}/search/album", {"data": [
+        artist | {"id": 10, "title": "Alpha"}, artist | {"id": 11, "title": "Alpha (2)"}
+    ]})  # fmt: skip
+    for i, year, title in ((10, 1999, "Old"), (11, 2016, "New")):
+        api.add(f"{DEEZER}/album/{i}", {"id": i, "release_date": f"{year}-09-14"})
+        api.add(f"{DEEZER}/album/{i}/tracks", {"data": [on_album(1, i, title, 50)]})
+
+    result = await playlist.build(albums=[line], save=False)
+
+    expected = "New" if "2016" in line else "Old"
+    assert result["tracks"] == [f"Alpha - {expected} (4:00)"]
+
+
 async def test_albums_do_not_repeat_the_tracks(albums):
     albums.add(f"{DEEZER}/search/track", {"data": [track(1, 50, "Hit", isrc=isrc(50))]})
 
@@ -1380,6 +1398,19 @@ async def test_unusual_versions_are_replaced(api):
         "Bravo - Anthem (4:00)",
     ]
     assert api.urls().count(f"{DEEZER}/search/track") == 1  # not for "Anthem"
+
+
+async def test_a_censored_song_of_an_artist_is_replaced(api):
+    censored = track(1, 1, "Hit", rank=900, explicit_content_lyrics=3)
+    api.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Alpha"}]})
+    api.add(f"{DEEZER}/artist/1/top", {"data": [censored, track(1, 5, "Other")]})
+    original = track(1, 2, "Hit", duration=250, rank=100, explicit_content_lyrics=1)
+    api.add(f"{DEEZER}/search/track", sample(censored, original))
+
+    result = await playlist.build(artists=["Alpha"], similar=0, save=False)
+
+    assert result["tracks"] == ["Alpha - Hit (4:10)", "Alpha - Other (4:00)"]
+    assert api.urls().count(f"{DEEZER}/search/track") == 1  # not for "Other"
 
 
 async def test_an_old_song_does_not_take_the_date_of_its_remix(api):

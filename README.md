@@ -162,9 +162,11 @@ Playlists can be made in four ways, which can be combined:
 - **By songs**, for a theme or a mood: the assistant chooses them, the tool finds and checks
   each one.
 - **By albums**, such as the best ones of a year: the most popular tracks of each, from the
-  original edition, never a censored one when there is a choice.
+  original edition.
 - **By artists**: their popular tracks, and those of similar artists if you want.
 - **By style**, e.g. "thrash metal" or "city pop": what people put in their public playlists.
+
+Whatever the way, a censored version is never chosen when Deezer has the original one.
 
 You can also set a duration, a period based on the *original* release dates, and artists to
 leave out. To import the playlist into your streaming account, ask for a link, e.g. "for

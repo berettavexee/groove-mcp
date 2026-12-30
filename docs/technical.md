@@ -36,7 +36,8 @@ result. It works in four ways, which can be combined:
   the tool finds each one, checks that it is available, and keeps the order. Between
   versions, it takes the original or its radio edit, whichever is the most popular,
   unless you name another one: "Fragma - Toca's Miracle (2008 Inpetto Radio Mix)".
-  A very long version gives way to a much shorter one that has the very same title.
+  A very long version gives way to a much shorter one that has the very same title,
+  and a censored version to the original one, even when it is less popular.
   When there is only a remix, a live version or an excerpt, `notes` says so. Songs of an
   artist are also searched under the name of a band, e.g. "Bob Marley & The Wailers".
 - **By albums** (`albums`), such as the best ones of a year, 100 at most: the tool takes the
@@ -44,8 +45,9 @@ result. It works in four ways, which can be combined:
   edition to the deluxe one, unless you name it, and studio versions to the remixes and live
   versions that special editions add. When Deezer has the same album several times, censored
   versions are left out, then the one that people listen to is taken. Lines of a chart can be given as they are:
-  "12. Radiohead - OK Computer (1997) (58.20)". An album with the same title by someone else
-  is only suggested.
+  "12. Radiohead - OK Computer (1997) (58.20)". The year only matters for an album named
+  after its artist, who may have several: "Weezer - Weezer (1994)" is the blue one. An album
+  with the same title by someone else is only suggested.
 - **By artists** (`artists`): the tool picks popular tracks up to the duration you want,
   without live versions, remixes or duplicates, alternates artists, and can add similar
   ones.
@@ -253,7 +255,7 @@ CACHE_MAX_MB=200
 ### Which tools to expose
 
 Many clients load the description of every tool in every conversation: about 40,000
-characters with all of them, but only 6,300 with `GROOVE_SERVICES=music`. These four
+characters with all of them, but only 6,400 with `GROOVE_SERVICES=music`. These four
 tools look up tracks, albums and artists, and build playlists, by querying all the
 catalogs themselves: **start with them**, and add groups when you miss something, e.g.
 `music,deezer,listenbrainz`.

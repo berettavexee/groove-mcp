@@ -41,6 +41,7 @@ from .matching import (
 from .musicbrainz import credit_name
 from .output import prune
 from .versions import (
+    is_censored,
     is_imitation,
     is_other_version,
     is_shorter_twin,
@@ -203,7 +204,7 @@ async def search_deezer_track(title: str, artist: str | None) -> dict:
         results = (await deezer.search_data(query, "track", TRACK_CANDIDATES))["data"]
         tracks += [t for t in results if homonym in (None, t["artist"]["id"])]
         found = _choose_track(tracks, title, artist)
-        if found and not is_other_version(found, title):
+        if found and not (is_other_version(found, title) or is_censored(found)):
             break  # else, the next search may know the original
     if found is None:
         raise NotFoundError("No matching Deezer track", _suggest(tracks, title, artist))
@@ -458,11 +459,38 @@ def _album_score(album: dict, title: str, artist: str | None) -> float:
     return score
 
 
-async def search_deezer_album(title: str, artist: str | None) -> list[dict]:
+async def _released_in(year: int, albums: list[dict], like: dict) -> list[dict]:
+    """The albums with the artist and the title of another one, but of this year.
+
+    Search results are not dated: this takes a request for each of them.
+    """
+    homonyms = {
+        a["id"]: a
+        for a in albums
+        if a["artist"]["id"] == like["artist"]["id"]
+        and words(main_title(a["title"])) == words(main_title(like["title"]))
+    }
+    details = await asyncio.gather(
+        *map(deezer.get_album_data, homonyms), return_exceptions=True
+    )
+    dated = [
+        album
+        for album, detail in zip(homonyms.values(), details, strict=True)
+        if isinstance(detail, dict)
+        and (detail.get("release_date") or "").startswith(str(year))
+    ]
+    return sorted(dated, key=lambda a: len(a["title"]))  # special editions come last
+
+
+async def search_deezer_album(
+    title: str, artist: str | None, year: int | None = None
+) -> list[dict]:
     """Best match for an album, as found in search results.
 
     Deezer may have it several times, sometimes with a censored version. All those that
     are as good are returned, without the censored ones when there is a choice.
+
+    The year is only used for an album named after its artist, who may have several.
     """
 
     def score(album: dict) -> float:
@@ -478,6 +506,9 @@ async def search_deezer_album(title: str, artist: str | None) -> list[dict]:
     for query in dict.fromkeys(queries):
         albums += (await deezer.search_data(query, "album", CANDIDATES))["data"]
         if found := _best(albums, score):
+            if year and artist and words(artist) == words(title):
+                albums = await _released_in(year, albums, found) or albums
+                found = _best(albums, score) or found
             same = {
                 a["id"]: a
                 for a in albums

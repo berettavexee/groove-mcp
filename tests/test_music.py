@@ -571,6 +571,85 @@ async def test_the_same_album_several_times(api, explicit, expected):
     assert [a["id"] for a in albums] == expected
 
 
+@pytest.fixture
+def self_titled(api):
+    """Search results are not dated, and the first album has the exact title."""
+    titles = ["Alpha", "Alpha (LP2) (Deluxe)", "Alpha (LP2)", "Alpha (LP3)", "Other"]
+    api.add(f"{DEEZER}/search/album", found_albums(*((t, "Alpha") for t in titles)))
+    for i, year in enumerate((1999, 2016, 2016, 2019)):
+        detail = {"id": i, "release_date": f"{year}-01-01"}
+        api.add(f"{DEEZER}/album/{i}", detail)
+    return api
+
+
+@pytest.mark.parametrize(
+    ("year", "expected"),
+    [
+        (None, "Alpha"),
+        (1999, "Alpha"),
+        (2016, "Alpha (LP2)"),  # not its special edition
+        (2019, "Alpha (LP3)"),
+        (2007, "Alpha"),  # maybe the date of another edition
+    ],
+)
+async def test_the_year_of_an_album_named_after_its_artist(self_titled, year, expected):
+    albums = await music.search_deezer_album("Alpha", "Alpha", year)
+
+    assert [a["title"] for a in albums] == [expected]
+    assert len(self_titled.requests) == (5 if year else 1)
+
+
+async def test_an_undated_album_does_not_prevent_from_finding_another(self_titled):
+    self_titled._routes[f"{DEEZER}/album/0"].clear()
+    self_titled.add(f"{DEEZER}/album/0", status=404)
+
+    albums = await music.search_deezer_album("Alpha", "Alpha", 2019)
+
+    assert [a["title"] for a in albums] == ["Alpha (LP3)"]
+
+
+async def test_the_year_of_other_albums_takes_no_request(self_titled):
+    await music.search_deezer_album("Other", "Alpha", 2016)
+
+    assert len(self_titled.requests) == 1
+
+
+def song(number, title, rank, status):
+    return {
+        "id": number, "title": title, "rank": rank, "readable": True, "duration": 200,
+        "artist": {"id": 1, "name": "Alpha"}, "album": {"title": "Album"},
+        "explicit_content_lyrics": status,
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("asked", "expected"), [("Hit", 2), ("Hit (Radio Edit)", 1), ("Hit (Remix)", 3)]
+)
+async def test_a_censored_song_is_avoided(api, asked, expected):
+    """Even when it is the most popular one, unless this version is asked for."""
+    api.add(f"{DEEZER}/search/track", {"data": [
+        song(1, "Hit (Radio Edit)", 900, 3), song(2, "Hit", 500, 1),
+        song(3, "Hit (Remix)", 990, 1),
+    ]})  # fmt: skip
+
+    assert (await music.search_deezer_track(asked, "Alpha"))["id"] == expected
+
+
+async def test_a_second_search_may_find_the_uncensored_song(api):
+    censored, original = song(1, "Hit", 900, 3), song(2, "Hit", 500, 1)
+    api.add(f"{DEEZER}/search/track", {"data": [censored]})
+    api.add(f"{DEEZER}/search/track", {"data": [censored, original]})
+
+    assert (await music.search_deezer_track("Hit", "Alpha"))["id"] == 2
+
+
+async def test_a_censored_song_is_better_than_nothing(api):
+    remix = song(2, "Hit (Remix)", 990, 1)
+    api.add(f"{DEEZER}/search/track", {"data": [song(1, "Hit", 900, 3), remix]})
+
+    assert (await music.search_deezer_track("Hit", "Alpha"))["id"] == 1
+
+
 async def test_a_simpler_search_finds_an_album(api):
     api.add(f"{DEEZER}/search/album", {"data": []})
     api.add(f"{DEEZER}/search/album", found_albums(("Kumoyo Island", "Kikagaku Moyo")))

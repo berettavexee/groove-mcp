@@ -53,6 +53,7 @@ _IMITATION = re.compile(
 )
 _IMITATION_ALBUM = re.compile(r"カラオケ|オルゴール")
 _YEAR = re.compile(r"(?:19|20)\d\d")
+CENSORED = 3  # `explicit_content_lyrics` of Deezer: 1 is explicit, 0 is not
 _REMAKE = re.compile(r"(?<=\w) (?:(?:19|20)\d\d|2k\d\d)$")
 _DERIVED_ALBUM = re.compile(
     r"\b(?:remix(?:es|ed)?|mixes|rework\w*|re-?recorded|karaoke|tribute|covers|"
@@ -169,17 +170,25 @@ def _distance(asked: str, title: str, album: str) -> float:
     return 1.5 + rank  # it is not on Deezer: the usual version is a safer choice
 
 
+def is_censored(track: dict) -> bool:
+    """Whether words were removed from it. Its title rarely says so."""
+    return track.get("explicit_content_lyrics") == CENSORED
+
+
 def preference(track: dict, asked: str = "") -> tuple[float, float]:
     """Sorts the versions of a song on Deezer, starting with the one people know.
 
-    It is the closest to the version asked for, if any, or else to the original. Then
-    popularity decides, for example between the album and the single.
+    It is the closest to the version asked for, if any, or else to the original,
+    censored only when there is nothing better than a remix. Then popularity decides,
+    for example between the album and the single.
     """
     title, album = track["title"], (track.get("album") or {}).get("title") or ""
     if has_version(asked):
         distance = _distance(asked, title, album)
     else:
         distance = version_rank(title, album)
+    if is_censored(track):
+        distance += 0.5
     popularity = track.get("rank") or 0
     if not is_long(track):
         popularity *= SHORT_BONUS
