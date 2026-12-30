@@ -1,12 +1,15 @@
 """Tests for the SQLite cache module."""
 
+import math
 import tempfile
 from pathlib import Path
 
 import pytest
 
 from groove_mcp.cache import (
+    FOREVER,
     STALE_RETENTION,
+    WRITES_PER_CHECK,
     Cache,
     cache_only,
     cached_get,
@@ -14,6 +17,8 @@ from groove_mcp.cache import (
     compute_adaptive_ttl,
     extract_release_date,
     get_cache,
+    has_copy,
+    year_ttl,
 )
 from groove_mcp.config import settings
 from groove_mcp.errors import UpstreamUnavailableError
@@ -360,3 +365,107 @@ async def test_expired_items_help_when_the_api_is_down():
     items = await cached_items("test", "/x", [1, 2, 3], fetch, ttl=lambda _: 60)
 
     assert items == ({1: 10, 2: 20}, False)
+
+
+async def test_nothing_is_missing_when_all_the_items_have_an_expired_copy():
+    async def fetch(ids):
+        assert has_copy.get()
+        raise UpstreamUnavailableError("down")
+
+    get_cache().set("test", "/x/1", 10, ttl=60)
+    get_cache().set("test", "/x/2", None, ttl=-60)
+
+    items = await cached_items("test", "/x", [1, 2], fetch, ttl=lambda _: 60)
+
+    assert items == ({1: 10, 2: None}, True)
+    assert not has_copy.get()
+
+
+@pytest.mark.parametrize("ids", [[1, 2], [1, 3]])
+async def test_a_missing_or_incomplete_item_is_worth_insisting(ids):
+    async def fetch(ids):
+        assert not has_copy.get()
+        raise UpstreamUnavailableError("down")
+
+    get_cache().set("test", "/x/1", "new format", ttl=-60)
+    get_cache().set("test", "/x/3", "old format", ttl=60)
+
+    _, answered = await cached_items(
+        "test", "/x", ids, fetch, lambda _: 60, lambda value: value == "old format"
+    )
+
+    assert not answered
+
+
+async def test_the_lifetime_may_depend_on_the_answer():
+    async def fetch():
+        return {"data": []}
+
+    await cached_get("test", "/x", None, fetch, ttl=lambda r: 60 if r["data"] else 5)
+
+    _, created_at, expires_at = get_cache().lookup("test", "/x")
+    assert expires_at - created_at == pytest.approx(5)
+
+
+def test_what_never_changes_does_not_expire(tmp_path):
+    path = str(tmp_path / "cache.db")
+    first = Cache(path)
+    first.set("deezer", "/identity/1", {"isrc": "X"}, ttl=FOREVER)
+    first.clear_expired()
+    first.close()
+
+    second = Cache(path)
+
+    assert second.get("deezer", "/identity/1") == {"isrc": "X"}
+    assert second.lookup("deezer", "/identity/1")[2] == math.inf
+
+
+def test_known_years_last_longer_than_unknown_ones():
+    assert year_ttl(1997) == 365 * 86400
+    assert year_ttl(None) == 7 * 86400
+
+
+def fill(cache, count, start=0):
+    """Write lists of 10 kB, the first ones being those that expire first."""
+    for i in range(start, start + count):
+        cache.set("deezer", f"/list/{i}", "x" * 10_000, ttl=60 + i)
+
+
+def test_a_cache_that_is_too_big_drops_what_expires_first(temp_cache, monkeypatch):
+    monkeypatch.setattr(settings, "cache_max_mb", 1)
+    temp_cache.set("deezer", "/identity/1", "invariant", ttl=FOREVER)
+    temp_cache.set("deezer", "/expired", "old", ttl=-60)
+
+    fill(temp_cache, WRITES_PER_CHECK - 2)
+
+    assert temp_cache._used_bytes() <= 1_000_000
+    assert temp_cache.get("deezer", "/identity/1") == "invariant"
+    assert temp_cache.lookup("deezer", "/expired") is None
+    assert temp_cache.get("deezer", "/list/0") is None
+    assert temp_cache.get("deezer", f"/list/{WRITES_PER_CHECK - 3}") is not None
+    assert temp_cache.stats()["total_entries"] > 50  # not more than needed
+
+
+def test_the_file_stops_growing(temp_cache, monkeypatch):
+    monkeypatch.setattr(settings, "cache_max_mb", 1)
+    pages = []
+
+    for turn in range(4):
+        fill(temp_cache, WRITES_PER_CHECK, start=turn * WRITES_PER_CHECK)
+        pages.append(temp_cache._conn.execute("PRAGMA page_count").fetchone()[0])
+
+    # The space of the entries that were dropped is used again.
+    assert pages[-1] <= pages[1] * 1.1
+
+
+def test_the_size_is_checked_on_startup_too(tmp_path, monkeypatch):
+    path = str(tmp_path / "cache.db")
+    monkeypatch.setattr(settings, "cache_max_mb", 0)  # no limit
+    first = Cache(path)
+    fill(first, WRITES_PER_CHECK)
+    assert first.stats()["total_entries"] == WRITES_PER_CHECK
+    first.close()
+
+    monkeypatch.setattr(settings, "cache_max_mb", 1)
+
+    assert Cache(path)._used_bytes() <= 1_000_000

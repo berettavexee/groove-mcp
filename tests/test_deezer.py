@@ -7,6 +7,7 @@ import pytest
 from groove_mcp.cache import get_cache
 from groove_mcp.deezer import (
     DEEZER_CACHE_TTL,
+    EMPTY_CACHE_TTL,
     DeezerAlbum,
     DeezerAPIError,
     DeezerArtist,
@@ -18,6 +19,7 @@ from groove_mcp.deezer import (
     get_artist_overview,
     get_artist_related,
     get_chart,
+    get_identities,
     get_public,
     get_track,
     get_track_by_isrc,
@@ -313,14 +315,40 @@ async def test_redirects_are_rejected(api):
         await get_public("/artist/27")
 
 
-async def test_cache_ttl_is_one_hour(api):
+async def test_cache_ttl_is_one_day(api):
     # Even for an old release, which other services would keep for 30 days.
     mock_json(api, {"id": 302127, "release_date": "2001-03-07"})
 
     await get_public("/album/302127")
 
     _, created_at, expires_at = get_cache().lookup("deezer", "/album/302127")
-    assert expires_at - created_at == pytest.approx(DEEZER_CACHE_TTL) == 3600
+    assert expires_at - created_at == pytest.approx(DEEZER_CACHE_TTL) == 86400
+
+
+async def test_a_search_without_result_is_soon_made_again(api):
+    mock_json(api, {"data": [], "total": 0})
+
+    await get_public("/search/album", {"q": "Released today"})
+
+    entry = get_cache().lookup("deezer", "/search/album", {"q": "Released today"})
+    assert entry[2] - entry[1] == pytest.approx(EMPTY_CACHE_TTL) == 3600
+
+
+@pytest.mark.parametrize(
+    ("isrc", "date", "ttl"),
+    [
+        ("GBDUW0000059", "2001-03-07", float("inf")),
+        ("", "2001-03-07", 7 * 86400),
+        ("GBDUW0000059", "0000-00-00", 7 * 86400),
+    ],
+)
+async def test_isrcs_and_dates_never_expire_once_known(api, isrc, date, ttl):
+    mock_json(api, {"id": 3135556, "isrc": isrc, "release_date": date})
+
+    await get_identities([3135556])
+
+    _, created_at, expires_at = get_cache().lookup("deezer", "/identity/3135556")
+    assert expires_at - created_at == pytest.approx(ttl)
 
 
 async def test_artist_overview_aggregates_selected_resources():

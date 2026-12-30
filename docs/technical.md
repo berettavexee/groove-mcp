@@ -236,6 +236,8 @@ HTTP_USER_AGENT=
 # Cache
 CACHE_DB_PATH=~/.cache/groove-mcp/cache.db
 CACHE_ENABLED=true
+# Size in megabytes, 0 for no limit
+CACHE_MAX_MB=200
 ```
 
 ### Which tools to expose
@@ -268,25 +270,36 @@ Searches, lists and items without a date use the TTL of their service:
 |---------|-------------|
 | LRCLIB | 30 days |
 | MusicBrainz / Cover Art Archive / Wikipedia | 7 days |
-| iTunes / Genius / TheAudioDB / ListenBrainz Labs | 24 hours |
-| Deezer / Last.fm / ListenBrainz | 1 hour |
+| Deezer / iTunes / Genius / TheAudioDB / ListenBrainz Labs | 24 hours |
+| Last.fm / ListenBrainz | 1 hour |
 
-Deezer always uses 1 hour, because ranks, fan counts, rights and availability change
-even for old releases. ListenBrainz "playing now" and recent listens are never cached.
+Deezer always uses 24 hours, because ranks, fan counts, rights and availability change
+even for old releases, or 1 hour when nothing was found, as it may have just been
+released. ListenBrainz "playing now" and recent listens are never cached.
 
-Data that never changes is cached for each track, whatever the request it came from:
-original release years for 90 days (7 days when they are unknown), ISRCs and Deezer
-dates for 30 days. A new playlist only asks for the tracks never seen before. The public
-playlists that describe a style are cached for 7 days, and what is known of similar
-artists for 30 days.
+Data that hardly ever changes is cached for each track, whatever the request it came
+from. A new playlist only asks for the tracks never seen before:
 
-Expired entries are kept for 90 days as a fallback: when an API is down, they are
-served with a warning.
+| Data | TTL |
+|------|-----|
+| ISRC and Deezer date | None: they never expire |
+| Original release year | 1 year, as catalogs correct their mistakes |
+| Original release year that no one knows yet | 7 days |
+| What is known of similar artists | 30 days |
+| Public playlists that describe a style | 7 days |
+
+Expired entries are kept for 90 days as a fallback. When an API is down or saturated, it
+is asked only once, then they are served with a warning.
+
+The cache is limited to 200 MB (`CACHE_MAX_MB`). Beyond that, the entries that expire
+first are dropped first: old lists go before release years, and ISRCs go last. 100,000
+tracks take about 50 MB.
 
 ## Reliability
 - Requests are spaced to respect each API's limits (1 per second for MusicBrainz)
 - Timeouts, rate limiting and server errors are retried, up to 4 times, or 8 when the
-  server says when to come back (`Retry-After`), as MusicBrainz does under heavy load
+  server says when to come back (`Retry-After`), as MusicBrainz does under heavy load.
+  There is a single attempt when the cache has an expired answer to serve instead
 - Errors reach the assistant with their cause, never with a URL or a key
 
 ## Development

@@ -36,6 +36,7 @@ class Settings(BaseSettings):
 
     cache_db_path: str = "~/.cache/groove-mcp/cache.db"
     cache_enabled: bool = True
+    cache_max_mb: int = 200  # 0 for no limit
 
     # Comma-separated tool groups to expose; empty means every usable group.
     groove_services: str = ""

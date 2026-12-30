@@ -107,6 +107,36 @@ Idea: answer at once with the expired entries of the cache, and refresh them lat
 **Not done**: it would save 3 s at most, and could offer tracks that were withdrawn.
 Expired data already serves as a fallback when a service is down.
 
+### How long to keep what is cached
+
+Checked on 2026-12-30, after the question: could what never changes be limited by size
+rather than by time?
+
+- **ISRCs and dates do not change.** Of 130 tracks asked again to Deezer after 1 to 6 days,
+  none had another ISRC, date, title or duration.
+- **Ranks change slowly.** They were the same after a day for 12 tracks of 13. After 3 to 6
+  days, half of the 117 tracks had moved by less than 2.7 %, and one in ten by over 19 %.
+- **The top of an artist changes a little every day**: after a day, 82 % of the first 10
+  tracks were the same (42 artists).
+- **Invariants are tiny.** Of the 35 MB of a cache 6 days old, about 28 MB were lists of
+  Deezer, valid for an hour then kept as a fallback.
+- **A saturated MusicBrainz was asked 8 times**, for about 21 s, before the expired answer
+  was served. It is now asked once.
+
+Requests made again by the same six calls (a song, an album, an artist and three
+playlists), simulated on the same cache by moving the clock:
+
+| Later | Before | Now |
+|---|---|---|
+| 2 hours | 91 | 3 |
+| 2 days | 91 | 91 |
+| 10 days | 122 | 122 |
+| 40 days | 440 | 132 |
+| 100 days | 462 | 132 |
+
+The price: a playlist from the same artists made twice in a day varies less. And the cache
+does nothing for an artist never asked before, for whom MusicBrainz is still the slowest.
+
 ## 2. Choice of the tracks
 
 Checked on the 17,486 Deezer tracks of the cache, and on 12 playlists built earlier.

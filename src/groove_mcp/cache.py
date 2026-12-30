@@ -13,6 +13,9 @@ TTL is adaptive based on content age when a release date is available:
 
 Only responses describing a single item are adaptive. Searches and lists use the
 default TTL of their service: a new release must be able to show up in them.
+
+What never changes has no TTL. The size of the cache is limited instead: the entries
+that expire first are dropped first, so these ones are the last to go.
 """
 
 import asyncio
@@ -20,6 +23,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import math
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Iterable, Iterator
@@ -35,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 # Default TTLs in seconds, per service (used when no release date is available)
 DEFAULT_TTLS: dict[str, int] = {
-    "deezer": 3600,  # 1 hour (mutable ranks, fans and availability)
+    "deezer": 86400,  # 24 hours (ranks and availability change slowly)
     "lastfm": 3600,  # 1 hour (dynamic stats)
     "listenbrainz": 3600,  # 1 hour (dynamic stats)
     "listenbrainz_labs": 86400,  # 24 hours
@@ -48,8 +52,14 @@ DEFAULT_TTLS: dict[str, int] = {
     "wikipedia": 604800,  # 7 days
 }
 
+# Lifetime of what never changes, such as the ISRC of a track.
+FOREVER = math.inf
+
 # How long expired entries stay available as a fallback.
 STALE_RETENTION = 90 * 86400
+
+# Number of writes between two checks of the size of the cache.
+WRITES_PER_CHECK = 200
 
 # Adaptive TTL tiers based on content age (in seconds)
 ADAPTIVE_TTL_TIERS: list[tuple[int, int]] = [
@@ -166,6 +176,7 @@ class Cache:
         )
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=NORMAL")
+        self._writes = 0
         self._init_db()
 
     def _init_db(self) -> None:
@@ -186,6 +197,34 @@ class Cache:
             "CREATE INDEX IF NOT EXISTS idx_cache_service ON cache(service)"
         )
         self._delete("expires_at < ?", time.time() - STALE_RETENTION)
+        self._trim()
+
+    def _used_bytes(self) -> int:
+        """Size of the entries. The file keeps the space of the deleted ones."""
+        pages, free, page_size = (
+            self._conn.execute(f"PRAGMA {name}").fetchone()[0]
+            for name in ("page_count", "freelist_count", "page_size")
+        )
+        return (pages - free) * page_size
+
+    def _trim(self) -> None:
+        """When the cache is too big, drop the entries that expire first.
+
+        A tenth of the space is freed, so as not to start again too soon.
+        """
+        limit = settings.cache_max_mb * 1_000_000
+        if limit <= 0 or self._used_bytes() <= limit:
+            return
+        # Best effort: another process may be using the file.
+        with contextlib.suppress(sqlite3.OperationalError):
+            while self._used_bytes() > 0.9 * limit:
+                count = self._conn.execute("SELECT COUNT(*) FROM cache").fetchone()[0]
+                if not count:
+                    break
+                self._delete(
+                    "key IN (SELECT key FROM cache ORDER BY expires_at LIMIT ?)",
+                    count // 20 + 1,
+                )
 
     def _delete(self, where: str = "1", *args: Any) -> int:
         return self._conn.execute(f"DELETE FROM cache WHERE {where}", args).rowcount
@@ -224,7 +263,7 @@ class Cache:
         endpoint: str,
         value: Any,
         params: dict | None = None,
-        ttl: int | None = None,
+        ttl: float | None = None,
     ) -> None:
         """Store a value in the cache with adaptive TTL.
 
@@ -249,6 +288,9 @@ class Cache:
                 now + ttl,
             ),
         )
+        self._writes += 1
+        if self._writes % WRITES_PER_CHECK == 0:
+            self._trim()
 
     def delete(self, service: str, endpoint: str, params: dict | None = None) -> bool:
         """Delete a specific cache entry. Returns True if deleted."""
@@ -324,12 +366,26 @@ def _read(
 
 
 def _write(
-    service: str, endpoint: str, value: Any, params: dict | None, ttl: int | None
+    service: str, endpoint: str, value: Any, params: dict | None, ttl: float | None
 ) -> None:
     try:
         get_cache().set(service, endpoint, value, params, ttl)
     except (sqlite3.Error, OSError) as exc:
         logger.warning("Cache write failed: %s", exc)
+
+
+# Whether an expired entry can replace the answer that is being fetched. There is then
+# no need to insist when the service is saturated.
+has_copy: ContextVar[bool] = ContextVar("has_copy", default=False)
+
+
+@contextlib.contextmanager
+def _with_copy(found: bool) -> Iterator[None]:
+    token = has_copy.set(found or has_copy.get())
+    try:
+        yield
+    finally:
+        has_copy.reset(token)
 
 
 _cache_only: ContextVar[bool] = ContextVar("cache_only", default=False)
@@ -350,14 +406,15 @@ async def cached_items(
     endpoint: str,
     ids: Iterable[Any],
     fetch_fn: Callable[[list[Any]], Awaitable[dict[Any, Any]]],
-    ttl: Callable[[Any], int],
+    ttl: Callable[[Any], float],
     is_outdated: Callable[[Any], bool] = lambda _: False,
 ) -> tuple[dict[Any, Any], bool]:
     """Get many items at once, each one having its own cache entry.
 
     The same batch is hardly ever requested twice, but the same items are: only those
     that were never seen are fetched. When the API is unavailable, expired entries are
-    used and the other items are left out.
+    used and the other items are left out. When all the items have such an entry, the API
+    is asked only once.
 
     Args:
         service: Service name.
@@ -369,9 +426,10 @@ async def cached_items(
             needed now. It is then used like an expired one.
 
     Returns:
-        The items by identifier, and whether the API answered.
+        The items by identifier, and whether the API answered or was not needed.
     """
     items, expired, unknown = {}, {}, []
+    must_insist = False
     for item_id in dict.fromkeys(ids):
         entry = (
             _read(service, f"{endpoint}/{item_id}") if settings.cache_enabled else None
@@ -382,14 +440,17 @@ async def cached_items(
         unknown.append(item_id)
         if entry is not None:
             expired[item_id] = entry[0]
+        if entry is None or is_outdated(entry[0]):
+            must_insist = True
     if not unknown or _cache_only.get():
         return items, True
 
     try:
-        fetched = await fetch_fn(unknown)
+        with _with_copy(not must_insist):
+            fetched = await fetch_fn(unknown)
     except GrooveError as exc:
         logger.warning("%s; %d items come from the cache", exc, len(expired))
-        return items | expired, False
+        return items | expired, not must_insist
     if settings.cache_enabled:
         for item_id, value in fetched.items():
             _write(service, f"{endpoint}/{item_id}", value, None, ttl(value))
@@ -397,8 +458,11 @@ async def cached_items(
 
 
 def year_ttl(year: int | None) -> int:
-    """Lifetime of a release year. The past does not change, but gaps get filled."""
-    return 90 * 86400 if year else 7 * 86400
+    """Lifetime of a release year. The past does not change, but gaps get filled.
+
+    A known year is asked again after a year, as catalogs correct their mistakes.
+    """
+    return 365 * 86400 if year else 7 * 86400
 
 
 async def fetch_each(
@@ -428,11 +492,12 @@ async def cached_get(
     endpoint: str,
     params: dict | None,
     fetch_fn: Callable[[], Awaitable[Any]],
-    ttl: int | None = None,
+    ttl: float | Callable[[Any], float] | None = None,
 ) -> Any:
     """Get from cache or fetch and cache the result.
 
-    When the API is unavailable, an expired entry is served instead of failing.
+    When the API is unavailable, an expired entry is served instead of failing. The
+    API is then asked only once, as waiting for a saturated service is hardly useful.
     A broken cache never prevents a request from being answered.
 
     Args:
@@ -440,14 +505,15 @@ async def cached_get(
         endpoint: API endpoint path.
         params: Request parameters.
         fetch_fn: Async function to call on cache miss. Should return the data.
-        ttl: Optional TTL override in seconds.
+        ttl: Optional TTL override in seconds, which may depend on the result.
     """
     entry = _read(service, endpoint, params)
     if entry is not None and time.time() <= entry[2]:
         return entry[0]
 
     try:
-        result = await fetch_fn()
+        with _with_copy(entry is not None):
+            result = await fetch_fn()
     except GrooveError as exc:
         if entry is None or not exc.retryable:
             raise
@@ -459,5 +525,5 @@ async def cached_get(
             notes.append(note)
         return entry[0]
 
-    _write(service, endpoint, result, params, ttl)
+    _write(service, endpoint, result, params, ttl(result) if callable(ttl) else ttl)
     return result

@@ -11,12 +11,13 @@ from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
-from .cache import cached_items, fetch_each
+from .cache import FOREVER, cached_items, fetch_each
 from .errors import GrooveError
 from .http import ApiClient
 
 DEEZER_API_BASE = "https://api.deezer.com"
-DEEZER_CACHE_TTL = 3600  # Mutable ranks, fans and availability must stay fresh.
+DEEZER_CACHE_TTL = 86400  # Ranks, fans and availability change slowly.
+EMPTY_CACHE_TTL = 3600  # What was not found may have just been released.
 SEARCH_ENTITIES = frozenset(
     {"track", "album", "artist", "playlist", "podcast", "radio"}
 )
@@ -133,9 +134,14 @@ _api = ApiClient(
 )
 
 
+def _ttl(data: Any) -> int:
+    is_empty = isinstance(data, dict) and data.get("data") == []
+    return EMPTY_CACHE_TTL if is_empty else DEEZER_CACHE_TTL
+
+
 async def _get(path: str, params: dict | None = None) -> dict:
     """Make a GET request to the Deezer API (with caching)."""
-    return await _api.get(path, params, check=_check, ttl=DEEZER_CACHE_TTL)
+    return await _api.get(path, params, check=_check, ttl=_ttl)
 
 
 # Image variants, hashes, API links and signed URLs: bulky, useless to a model.
@@ -314,10 +320,14 @@ async def _fetch_identities(track_ids: list[int]) -> dict[int, dict]:
 async def get_identities(track_ids: Iterable[int]) -> dict[int, dict]:
     """ISRC and release year of many tracks, without those that Deezer refuses.
 
-    Unlike ranks and availability, they do not change: they are cached for a month.
+    Unlike ranks and availability, they do not change: they never expire.
     """
+
+    def ttl(identity: dict) -> float:
+        return FOREVER if identity["isrc"] and identity["year"] else 7 * 86400
+
     found, _ = await cached_items(
-        "deezer", "/identity", track_ids, _fetch_identities, ttl=lambda _: 30 * 86400
+        "deezer", "/identity", track_ids, _fetch_identities, ttl
     )
     return found
 

@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from .cache import cached_get
+from .cache import cached_get, has_copy
 from .config import settings
 from .errors import GrooveError, NotFoundError, UpstreamUnavailableError
 
@@ -27,6 +27,8 @@ MAX_ATTEMPTS = 4
 MAX_INVITED_ATTEMPTS = 8
 RETRY_BUDGET = 25.0  # seconds; MCP clients often give up after a minute
 MAX_RETRY_AFTER = 10.0
+# Time given to the only attempt that is made when the cache has an expired answer.
+COPY_PATIENCE = 8.0
 
 _sleep = asyncio.sleep  # replaced in tests
 clock = time.monotonic  # replaced in tests
@@ -117,7 +119,7 @@ class ApiClient:
         secret_path: str = "",
         check: Callable[[Any], None] | None = None,
         transform: Callable[[Any], Any] | None = None,
-        ttl: int | None = None,
+        ttl: float | Callable[[Any], float] | None = None,
         cache: bool = True,
         not_found: str | None = None,
     ) -> Any:
@@ -130,7 +132,8 @@ class ApiClient:
             secret_path: Credential in the path, kept out of the cache key.
             check: Raises when a payload is an error despite an HTTP 200.
             transform: Trims the payload before it is cached.
-            ttl: Overrides the adaptive cache lifetime, in seconds.
+            ttl: Overrides the adaptive cache lifetime, in seconds. It may depend on
+                the answer.
             cache: Set to False for live data.
             not_found: Message of the NotFoundError raised on a 404.
         """
@@ -169,7 +172,7 @@ class ApiClient:
                 invited = getattr(exc, "retry_after", 0.0)
                 delay = invited or 2.0 ** (attempt - 1)
                 last = MAX_INVITED_ATTEMPTS if invited else MAX_ATTEMPTS
-                too_late = clock() + delay > deadline
+                too_late = clock() + delay > deadline or has_copy.get()
                 if not exc.retryable or attempt >= last or too_late:
                     raise
             await _sleep(delay)
@@ -187,6 +190,8 @@ class ApiClient:
         if self._headers:
             headers.update(self._headers())
         limit = _deadline.get()
+        if has_copy.get():
+            limit = min(limit, clock() + COPY_PATIENCE)
         try:
             async with asyncio.timeout(None if limit == math.inf else limit - clock()):
                 resp = await _shared_client().request(

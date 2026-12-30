@@ -223,6 +223,30 @@ async def test_expired_data_is_served_when_the_api_is_down(api, client):
     assert "may be outdated" in notes[0]
 
 
+async def test_a_saturated_service_is_asked_once_when_there_is_a_copy(api, client):
+    get_cache().set("test", "/item", {"a": 1}, ttl=-10)
+    api.add(URL, status=503, headers={"Retry-After": "3"})
+
+    assert await client.get("/item") == {"a": 1}
+
+    assert len(api.requests) == 1
+    assert api.sleeps == []
+
+
+async def test_a_slow_service_is_not_awaited_when_there_is_a_copy(monkeypatch, client):
+    async def answer(_):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(
+        "groove_mcp.http._build_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(answer)),
+    )
+    monkeypatch.setattr("groove_mcp.http.COPY_PATIENCE", 0.05)
+    get_cache().set("test", "/item", {"a": 1}, ttl=-10)
+
+    assert await client.get("/item") == {"a": 1}
+
+
 async def test_expired_data_does_not_hide_a_real_error(api, client):
     get_cache().set("test", "/item", {"a": 1}, ttl=-10)
     api.add(URL, status=404)
