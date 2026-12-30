@@ -137,7 +137,8 @@ result. It works in four ways, which can be combined:
 - **By albums** (`albums`), such as the best ones of a year, 100 at most: the tool takes the
   most popular tracks of each, 2 by default (`tracks_per_album`). It prefers the original
   edition to the deluxe one, unless you name it, and studio versions to the remixes and live
-  versions that special editions add. Lines of a chart can be given as they are:
+  versions that special editions add. When Deezer has the same album several times, censored
+  versions are left out, then the one that people listen to is taken. Lines of a chart can be given as they are:
   "12. Radiohead - OK Computer (1997) (58.20)". An album with the same title by someone else
   is only suggested.
 - **By artists** (`artists`): the tool picks popular tracks up to the duration you want,

@@ -540,6 +540,22 @@ async def test_the_popular_tracks_of_albums(albums):
     assert len(albums.requests) == 4  # two for each album
 
 
+async def test_the_most_popular_copy_of_an_album(albums):
+    """Deezer has some albums twice, and hardly anyone listens to one of them."""
+    albums._routes[f"{DEEZER}/search/album"].clear()
+    copy = {"title": "Debut", "artist": {"id": 1, "name": "Alpha"}}
+    albums.add(f"{DEEZER}/search/album", {"data": [
+        copy | {"id": 11}, copy | {"id": 10}, copy | {"id": 12}
+    ]})  # fmt: skip
+    rare = [on_album(1, 9, "Known", 90), on_album(1, 10, "Hit", 80)]
+    albums.add(f"{DEEZER}/album/11/tracks", {"data": rare})
+    albums.add(f"{DEEZER}/album/12/tracks", status=404)
+
+    result = await playlist.build(albums=["Alpha - Debut"], tracks_per_album=1)
+
+    assert result["tracks"] == ["Alpha - Hit (4:00)"]
+
+
 async def test_the_number_of_tracks_of_each_album(albums):
     one = await playlist.build(albums=["Alpha - Debut"], tracks_per_album=1)
     every = await playlist.build(albums=["Alpha - Debut"], tracks_per_album=50)

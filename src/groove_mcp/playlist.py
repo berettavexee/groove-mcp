@@ -52,7 +52,8 @@ T = TypeVar("T")
 
 CANDIDATES = 50  # top tracks considered per artist
 MAX_LISTED = 200  # tracks asked for by name
-MAX_ALBUMS = 100  # with two requests for each
+MAX_ALBUMS = 100  # with two requests for each, or some more
+MAX_COPIES = 3  # of the same album
 MIN_SECONDS, MAX_SECONDS = 60, 600  # neither interludes nor whole concerts
 BUILD_SECONDS = 45.0  # MCP clients often give up after a minute
 MIN_DATING_SECONDS = 15.0  # however long it took to find the artists
@@ -460,20 +461,29 @@ async def _find_track(text: str) -> dict:
 
 async def _find_album(text: str) -> list[dict]:
     """The tracks of an album written "Artist - Title", the most popular ones first."""
-    artist, title = _split(_CHART_NOTES.sub("", text))
-    album = await search_deezer_album(title, artist or None)
-    tracks = (await deezer.get_album_tracks(album["id"], 100))["data"]
-    of_album = {"album": {"id": album["id"], "title": album["title"]}}
-    playable = [t | of_album for t in tracks if t.get("readable") is not False]
-    if not playable:
-        raise GrooveError("Not available on Deezer in this country")
 
     def order(track: dict) -> tuple:
         # Special editions add remixes and live versions, which may be more popular.
         added = version_rank(track["title"]) >= 2
         return track["duration"] < MIN_SECONDS, added, -(track.get("rank") or 0)
 
-    return sorted(playable, key=order)
+    async def load(album: dict) -> list[dict]:
+        tracks = (await deezer.get_album_tracks(album["id"], 100))["data"]
+        of_album = {"album": {"id": album["id"], "title": album["title"]}}
+        playable = [t | of_album for t in tracks if t.get("readable") is not False]
+        return sorted(playable, key=order)
+
+    def popularity(tracks: list[dict]) -> int:
+        return sum(t.get("rank") or 0 for t in tracks[:5])
+
+    artist, title = _split(_CHART_NOTES.sub("", text))
+    # Nearly everyone may listen to the same one, when Deezer has an album twice.
+    copies = (await search_deezer_album(title, artist or None))[:MAX_COPIES]
+    answers = await asyncio.gather(*map(load, copies), return_exceptions=True)
+    tracks = max(_successes(answers), key=popularity)
+    if not tracks:
+        raise GrooveError("Not available on Deezer in this country")
+    return tracks
 
 
 def _keys(track: dict) -> set[tuple[int, str]]:

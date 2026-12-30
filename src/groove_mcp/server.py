@@ -149,6 +149,7 @@ async def music_playlist_build(
             usual version is taken, unless you add one: "Title (Extended Mix)".
         albums: Albums written "Artist - Title", in playing order (100 at most). The
             original edition is taken, unless you name another: "Title (Deluxe)".
+            Censored versions are avoided.
         tracks_per_album: Number of tracks of each album, the most popular first.
         style: Genre or theme, e.g. "thrash metal": artists come from the public
             playlists with this name. Short and common names work best.

@@ -458,8 +458,16 @@ def _album_score(album: dict, title: str, artist: str | None) -> float:
     return score
 
 
-async def search_deezer_album(title: str, artist: str | None) -> dict:
-    """Best match for an album, as found in search results."""
+async def search_deezer_album(title: str, artist: str | None) -> list[dict]:
+    """Best match for an album, as found in search results.
+
+    Deezer may have it several times, sometimes with a censored version. All those that
+    are as good are returned, without the censored ones when there is a choice.
+    """
+
+    def score(album: dict) -> float:
+        return _album_score(album, title, artist)
+
     simple = _simple_title(title)
     queries = [
         f"{artist} {title}" if artist else title,
@@ -469,13 +477,21 @@ async def search_deezer_album(title: str, artist: str | None) -> dict:
     albums: list[dict] = []
     for query in dict.fromkeys(queries):
         albums += (await deezer.search_data(query, "album", CANDIDATES))["data"]
-        if found := _best(albums, lambda a: _album_score(a, title, artist)):
-            return found
+        if found := _best(albums, score):
+            same = {
+                a["id"]: a
+                for a in albums
+                if score(a) == score(found)
+                and a["artist"]["id"] == found["artist"]["id"]
+                and words(a["title"]) == words(found["title"])
+            }
+            explicit = [a for a in same.values() if a.get("explicit_lyrics")]
+            return explicit or list(same.values())
     raise NotFoundError("No matching Deezer album", _suggest(albums, title, artist))
 
 
 async def _find_deezer_album(title: str, artist: str | None) -> dict:
-    found = await search_deezer_album(title, artist)
+    found, *_ = await search_deezer_album(title, artist)
     return await deezer.get_album_data(found["id"])
 
 

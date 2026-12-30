@@ -538,7 +538,7 @@ async def test_the_edition_of_an_album(api, asked, albums, expected):
     found = found_albums(*((title, "Someone") for title in albums))
     api.add(f"{DEEZER}/search/album", found)
 
-    album = await music.search_deezer_album(asked, "Someone")
+    album, *_ = await music.search_deezer_album(asked, "Someone")
 
     assert album["title"] == (expected or albums[0])
 
@@ -546,7 +546,29 @@ async def test_the_edition_of_an_album(api, asked, albums, expected):
 async def test_an_album_is_preferred_to_its_single(api):
     single, album = ("Starboy", "The Weeknd", "single"), ("Starboy", "The Weeknd")
     api.add(f"{DEEZER}/search/album", found_albums(single, album))
-    assert (await music.search_deezer_album("Starboy", "The Weeknd"))["id"] == 1
+
+    found = await music.search_deezer_album("Starboy", "The Weeknd")
+
+    assert [a["id"] for a in found] == [1]
+
+
+@pytest.mark.parametrize(
+    ("explicit", "expected"),
+    [
+        ([False, True, True], [1, 2]),
+        ([False, False, False], [0, 1, 2]),  # nothing to censor
+    ],
+)
+async def test_the_same_album_several_times(api, explicit, expected):
+    found = found_albums(*[("GNX", "Kendrick Lamar")] * 3, ("GNX", "Someone Else"))
+    found["data"][3]["artist"]["id"] = 2
+    for album, is_explicit in zip(found["data"], explicit, strict=False):
+        album["explicit_lyrics"] = is_explicit
+    api.add(f"{DEEZER}/search/album", found)
+
+    albums = await music.search_deezer_album("GNX", "Kendrick Lamar")
+
+    assert [a["id"] for a in albums] == expected
 
 
 async def test_a_simpler_search_finds_an_album(api):
