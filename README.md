@@ -6,6 +6,10 @@
 
 **Your AI assistant knows music. Now it can check its facts, and make you a playlist.**
 
+*It's 4 am, you're a bit drunk, and you need a sick playlist around that Vietnamese K-pop
+singer who lives in the US. You know, the one whose name you forgot. groove-mcp has your
+back.*
+
 [![CI](https://github.com/berettavexee/groove-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/berettavexee/groove-mcp/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -28,6 +32,8 @@ merges **Deezer**, **MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **i
   changes is not asked again. When a catalog is down, the others still answer.
 
 ## Why not just ask the assistant?
+
+> *"Yeah, well, that's just, like, your assistant's opinion, man."*
 
 On its own, an assistant answers from memory. It may invent a song, or give the year of a
 reissue, and sound just as sure as when it is right. With groove-mcp:
