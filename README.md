@@ -66,6 +66,8 @@ there is now something to check it against.
 
 ## Light on tokens, and on the model
 
+> *The Dude abides. You don't need a PhD to press play.*
+
 An assistant reads everything that its tools return, which costs tokens, time and
 attention. groove-mcp does the legwork on your computer, without any AI: it searches,
 compares, checks and sorts, then returns the result only.
