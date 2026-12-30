@@ -23,8 +23,9 @@ merges **Deezer**, **MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **i
 - **Light on tokens.** Dozens of requests are made, compared and sorted on your computer.
   The assistant makes one call, and reads a short answer.
 - **No account needed.** Everything but Genius and Last.fm works without any key.
-- **Easy on the services.** Requests are spaced and cached, and when a catalog is down, the
-  others still answer.
+- **Easy on the services, and better with use.** People come back to the same artists,
+  albums and styles: what was already found is kept on your computer, and what never
+  changes is not asked again. When a catalog is down, the others still answer.
 
 ## Why not just ask the assistant?
 
