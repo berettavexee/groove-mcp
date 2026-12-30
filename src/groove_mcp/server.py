@@ -33,8 +33,8 @@ INSTRUCTIONS = {
 Start with music_track_lookup, music_album_lookup or music_artist_lookup: a single
 call merges Deezer, MusicBrainz, lyrics, Wikipedia and more, and returns the IDs
 needed by the source-specific tools, if any.
-For a playlist, choose the songs, the artists or a style: music_playlist_build does
-the rest in one call.""",
+For a playlist, choose the songs, the albums, the artists or a style:
+music_playlist_build does the rest in one call.""",
     "deezer": """\
 Deezer lists are shortened: "readable": false marks unavailable tracks, and the
 deezer_*_info tools give links and images.""",
@@ -121,6 +121,8 @@ async def music_artist_lookup(name: str, lang: str = "en", limit: int = 10):
 async def music_playlist_build(
     artists: list[str] | None = None,
     tracks: list[str] | None = None,
+    albums: list[str] | None = None,
+    tracks_per_album: int = 2,
     style: str | None = None,
     duration_minutes: int | None = None,
     similar: int | None = None,
@@ -134,9 +136,10 @@ async def music_playlist_build(
     """Build a playlist in one call, and save it as a CSV file.
 
     Give `tracks` to choose the songs yourself: this tool finds and checks them. Give
-    `artists` or a `style` to have popular studio tracks picked, alternating artists.
-    With several of them, `tracks` come first. Unavailable tracks and duplicates are
-    left out. The file has the ISRCs: services such as TuneMyMusic or Soundiiz can
+    `albums`, e.g. the best ones of a year, to have the most popular tracks of each.
+    Give `artists` or a `style` to have popular studio tracks picked, alternating
+    artists. With several of them, `tracks` come first, then `albums`. Unavailable
+    tracks and duplicates are left out. The file has the ISRCs: services such as TuneMyMusic or Soundiiz can
     import it into a streaming account.
 
     Args:
@@ -144,10 +147,13 @@ async def music_playlist_build(
             a genre, a country or a description in English: "Jupiter (visual kei)".
         tracks: Songs written "Artist - Title", in playing order (200 at most). The
             usual version is taken, unless you add one: "Title (Extended Mix)".
+        albums: Albums written "Artist - Title", in playing order (100 at most). The
+            original edition is taken, unless you name another: "Title (Deluxe)".
+        tracks_per_album: Number of tracks of each album, the most popular first.
         style: Genre or theme, e.g. "thrash metal": artists come from the public
             playlists with this name. Short and common names work best.
-        duration_minutes: Duration to reach (10-600), 120 by default. If `tracks` are
-            longer, those out of the period then the last ones are in `left_out`:
+        duration_minutes: Duration to reach (10-600), 120 by default. If `tracks` and
+            `albums` are longer, those out of the period then the last ones are in `left_out`:
             give some spare songs at the end. By default, all of them are kept.
         similar: Number of artists similar to `artists` to add (0-30). By default
             10, or 0 with a `style`. Use 0 when `artists` is already the complete list.
@@ -155,14 +161,16 @@ async def music_playlist_build(
             `artists` are favored over the similar ones.
         exclude: Names of the artists to leave out.
         since: First year of the period, based on original release dates.
-        until: Last year of the period. `tracks` are kept even out of the period,
-            and listed in `outside_period`.
+        until: Last year of the period. `tracks` and `albums` are kept even out of the
+            period, and listed in `outside_period`.
         name: Name of the playlist and of its file.
         save: Write the file. An existing file is never overwritten.
     """
     return await playlist.build(
         artists=artists,
         tracks=tracks,
+        albums=albums,
+        tracks_per_album=tracks_per_album,
         style=style,
         duration_minutes=duration_minutes,
         similar=similar,

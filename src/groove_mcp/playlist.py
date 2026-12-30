@@ -11,6 +11,7 @@ import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from pathlib import Path
+from typing import TypeVar
 
 from . import deezer, genius, http, itunes, musicbrainz
 from .cache import cache_only
@@ -25,7 +26,12 @@ from .matching import (
     simpler_name,
     split_precision,
 )
-from .music import find_page, search_deezer_track, suggest_tracks
+from .music import (
+    find_page,
+    search_deezer_album,
+    search_deezer_track,
+    suggest_tracks,
+)
 from .output import prune
 from .similar import find_similar_artists
 from .versions import (
@@ -42,8 +48,11 @@ from .versions import (
     without_version,
 )
 
+T = TypeVar("T")
+
 CANDIDATES = 50  # top tracks considered per artist
 MAX_LISTED = 200  # tracks asked for by name
+MAX_ALBUMS = 100  # with two requests for each
 MIN_SECONDS, MAX_SECONDS = 60, 600  # neither interludes nor whole concerts
 BUILD_SECONDS = 45.0  # MCP clients often give up after a minute
 MIN_DATING_SECONDS = 15.0  # however long it took to find the artists
@@ -81,6 +90,8 @@ _REISSUE = re.compile(
     re.I,
 )
 _LIVE_ALBUM = re.compile(r"\blive (?:at|in|from|on)\b|\bunplugged\b", re.I)
+# "12. Artist - Album (1997) (58.20)": the rank, the year and the score of a chart.
+_CHART_NOTES = re.compile(r"^\d+[.)]\s+|(?:\s*\(\d+(?:\.\d+)?\))+$")
 
 
 Pool = tuple[int, list[dict]]  # weight of an artist, and its tracks
@@ -415,8 +426,8 @@ class _Dates:
 
 
 async def _find_all(
-    names: Iterable[str], find: Callable[[str], Awaitable[dict]], missing: list[dict]
-) -> dict[str, dict]:
+    names: Iterable[str], find: Callable[[str], Awaitable[T]], missing: list[dict]
+) -> dict[str, T]:
     """What was found for each name; the failures are added to `missing`."""
     names = list(names)
     answers = await asyncio.gather(*(find(n) for n in names), return_exceptions=True)
@@ -445,6 +456,39 @@ async def _find_track(text: str) -> dict:
     if track.get("readable") is False:
         raise GrooveError("Not available on Deezer in this country")
     return track
+
+
+async def _find_album(text: str) -> list[dict]:
+    """The tracks of an album written "Artist - Title", the most popular ones first."""
+    artist, title = _split(_CHART_NOTES.sub("", text))
+    album = await search_deezer_album(title, artist or None)
+    tracks = (await deezer.get_album_tracks(album["id"], 100))["data"]
+    of_album = {"album": {"id": album["id"], "title": album["title"]}}
+    playable = [t | of_album for t in tracks if t.get("readable") is not False]
+    if not playable:
+        raise GrooveError("Not available on Deezer in this country")
+
+    def order(track: dict) -> tuple:
+        # Special editions add remixes and live versions, which may be more popular.
+        added = version_rank(track["title"]) >= 2
+        return track["duration"] < MIN_SECONDS, added, -(track.get("rank") or 0)
+
+    return sorted(playable, key=order)
+
+
+def _keys(track: dict) -> set[tuple[int, str]]:
+    """What identifies a song, whatever its version."""
+    return {(track["artist"]["id"], key) for key in song_keys(track["title"])}
+
+
+def _pick(tracks: list[dict], count: int, already: set[tuple[int, str]]) -> list[dict]:
+    """The first tracks whose songs are not in `already`, where they are added."""
+    picked: list[dict] = []
+    for track in tracks:
+        if len(picked) < count and already.isdisjoint(_keys(track)):
+            already |= _keys(track)
+            picked.append(track)
+    return picked
 
 
 async def _suggest_for(missing: list[dict]) -> None:
@@ -693,6 +737,8 @@ async def build(
     *,
     artists: list[str] | None = None,
     tracks: list[str] | None = None,
+    albums: list[str] | None = None,
+    tracks_per_album: int = 2,
     style: str | None = None,
     duration_minutes: int | None = None,
     similar: int | None = None,
@@ -703,17 +749,19 @@ async def build(
     name: str | None = None,
     save: bool = True,
 ) -> dict:
-    """Build a playlist from songs, from the popular tracks of artists or of a style.
+    """Build a playlist from songs, or the popular tracks of albums, artists or a style.
 
     See the `music_playlist_build` tool for the arguments.
     """
-    artists, listed = _clean(artists), _clean(tracks)
+    artists, listed, albums = _clean(artists), _clean(tracks), _clean(albums)
     favorites = artists if favorites is None else _clean(favorites)
     style = " ".join((style or "").split())
-    if not (artists or favorites or listed or style):
-        raise ValueError("Provide at least one artist, one track or a style")
+    if not (artists or favorites or listed or albums or style):
+        raise ValueError("Provide at least one artist, album, track or a style")
     if len(listed) > MAX_LISTED:
         raise ValueError(f"Provide at most {MAX_LISTED} tracks")
+    if len(albums) > MAX_ALBUMS:
+        raise ValueError(f"Provide at most {MAX_ALBUMS} albums")
     if since and until and since > until:
         raise ValueError("`since` must not be later than `until`")
     minutes = DEFAULT_MINUTES if duration_minutes is None else duration_minutes
@@ -728,14 +776,14 @@ async def build(
     found = await _find_all(listed, _find_track, missing)
     await _suggest_for(missing)
     chosen = list({t["id"]: t for t in found.values()}.values())
+    already = {key for t in chosen for key in _keys(t)}
+    for album in (await _find_all(albums, _find_album, missing)).values():
+        chosen += _pick(album, max(1, tracks_per_album), already)
     if dates.requested:
         dates.begin()
         await dates.load(chosen)
         if any(t["id"] not in dates.years for t in chosen):
             notes.append("Some tracks are not dated yet: ask again to check them")
-    already = {
-        (t["artist"]["id"], key) for t in chosen for key in song_keys(t["title"])
-    }
     left_out = []
     if chosen and duration_minutes is not None:
         # Those out of the period are the first to go, then the last ones.
@@ -777,16 +825,7 @@ async def build(
             ]
     if pools:
         pools = [
-            (
-                weight,
-                [
-                    t
-                    for t in pool
-                    if already.isdisjoint(
-                        (t["artist"]["id"], key) for key in song_keys(t["title"])
-                    )
-                ],
-            )
+            (weight, [t for t in pool if already.isdisjoint(_keys(t))])
             for weight, pool in pools
         ]
         total = sum(t["duration"] for t in chosen)

@@ -18,8 +18,8 @@ merges **Deezer**, **MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **i
 
 - **One question, one answer.** A single call queries several catalogs, matches the
   results, and returns one record: album, original date, label, genres, credits, cover.
-- **Playlists ready to import.** Songs, artists or a style become a CSV file, which services
-  such as TuneMyMusic or Soundiiz send to your streaming account.
+- **Playlists ready to import.** Songs, albums, artists or a style become a CSV file, which
+  services such as TuneMyMusic or Soundiiz send to your streaming account.
 - **No account needed.** Everything but Genius and Last.fm works without any key.
 - **Easy on the services.** Requests are spaced and cached, and when a catalog is down, the
   others still answer.
@@ -89,6 +89,7 @@ The assistant calls `music_playlist_build`, which answers:
 Other things to try:
 
 - *A two-hour playlist of Eurodance hits released between 1992 and 1998.*
+- *Here are my favorite albums of the year: make a playlist with two songs of each.*
 - *Who produced "Bitter Sweet Symphony", and which orchestra plays on it?*
 - *Which artists are similar to Indochine?*
 
@@ -107,7 +108,8 @@ returns a single record with the IDs needed by the other tools:
   label, genres, tracklist, cover, Wikipedia summary, links
 - `music_artist_lookup` — By name: biography, origin, genres, studio albums, top
   tracks, similar artists, links
-- `music_playlist_build` — From songs, artists or a style: a playlist saved as a CSV file
+- `music_playlist_build` — From songs, albums, artists or a style: a playlist saved as a
+  CSV file
 
 When a name is not found, the closest ones are suggested. For a track, this includes titles
 in another alphabet ("Группа крови" for "Gruppa krovi"), or else songs of the artist.
@@ -123,7 +125,7 @@ also possible in playlists. If no homonym fits, their descriptions are suggested
 
 ### Playlists
 `music_playlist_build` makes dozens of requests, but the assistant only receives the
-result. It works in three ways, which can be combined:
+result. It works in four ways, which can be combined:
 
 - **By songs** (`tracks`), for a theme or a mood: the assistant chooses the songs, and
   the tool finds each one, checks that it is available, and keeps the order. Between
@@ -132,6 +134,12 @@ result. It works in three ways, which can be combined:
   A very long version gives way to a much shorter one that has the very same title.
   When there is only a remix, a live version or an excerpt, `notes` says so. Songs of an
   artist are also searched under the name of a band, e.g. "Bob Marley & The Wailers".
+- **By albums** (`albums`), such as the best ones of a year, 100 at most: the tool takes the
+  most popular tracks of each, 2 by default (`tracks_per_album`). It prefers the original
+  edition to the deluxe one, unless you name it, and studio versions to the remixes and live
+  versions that special editions add. Lines of a chart can be given as they are:
+  "12. Radiohead - OK Computer (1997) (58.20)". An album with the same title by someone else
+  is only suggested.
 - **By artists** (`artists`): the tool picks popular tracks up to the duration you want,
   without live versions, remixes or duplicates, alternates artists, and can add similar
   ones.
@@ -146,16 +154,16 @@ first for everyone, those with nothing in common are left out, and those who sha
 genres with the most votes come forward. Deezer answers for
 the artists that ListenBrainz hardly knows, or when these services are down.
 
-With a `duration_minutes`, a list of songs that is too long is shortened: those out of
-the period go first, then the last ones, and `left_out` lists them. Without it, every
-song is kept.
+With a `duration_minutes`, a list of songs or albums that is too long is shortened: the
+songs out of the period go first, then the last ones, and `left_out` lists them. Without
+it, every song is kept.
 
 `since` and `until` restrict the period, based on the **original** release, as Deezer
 often gives the date of a reissue. Years come from MusicBrainz, 50 tracks per request.
 The doubtful ones are checked with Genius (with a token), then iTunes (20 per minute at
-most). Songs asked for by name are kept even out of the period, and listed. Otherwise,
-an old artist's track that nobody could date is replaced, rather than taking a reissue
-for a new song.
+most). Songs and albums asked for by name are kept even out of the period, and listed.
+Otherwise, an old artist's track that nobody could date is replaced, rather than taking a
+reissue for a new song.
 
 As many clients give up after a minute, dating stops after about 45 seconds. The playlist
 then has the tracks dated so far, and `notes` says to ask again if there are too few: what

@@ -497,6 +497,102 @@ async def test_suggestions_are_optional(api, search):
     assert await missing("Alpha - Nothing") == {"name": "Alpha - Nothing"}
 
 
+def on_album(artist_id, number, title, rank, **extra):
+    """A track in the list of an album, which does not tell the album."""
+    item = track(artist_id, number, title, rank=rank, isrc=isrc(number), **extra)
+    del item["album"]
+    return item
+
+
+@pytest.fixture
+def albums(api):
+    """An album of Alpha, and one of Bravo."""
+    api.add(f"{DEEZER}/search/album", {"data": [
+        {"id": 10, "title": "Debut", "artist": {"id": 1, "name": "Alpha"}},
+        {"id": 20, "title": "Second", "artist": {"id": 2, "name": "Bravo"}},
+    ]})  # fmt: skip
+    api.add(f"{DEEZER}/album/10/tracks", {"data": [
+        on_album(1, 1, "Opening", 900, duration=40),
+        on_album(1, 2, "Known", 500),
+        on_album(1, 3, "Hit", 800),
+        on_album(1, 4, "Hit (Someone Remix)", 950),
+        on_album(1, 5, "Blocked", 990, readable=False),
+        on_album(1, 6, "Rare", 100),
+    ]})  # fmt: skip
+    api.add(f"{DEEZER}/album/20/tracks", {"data": [
+        on_album(2, 7, "Suite", 300, duration=1500), on_album(2, 8, "Short", 200)
+    ]})  # fmt: skip
+    return api
+
+
+async def test_the_popular_tracks_of_albums(albums):
+    result = await playlist.build(albums=["Bravo - Second", "Alpha - Debut"])
+
+    assert result["tracks"] == [
+        "Bravo - Suite (25:00)",
+        "Bravo - Short (4:00)",
+        "Alpha - Hit (4:00)",
+        "Alpha - Known (4:00)",
+    ]
+    rows = list(csv.DictReader(Path(result["file"]).open(encoding="utf-8")))
+    assert [r["album"] for r in rows] == ["Second", "Second", "Debut", "Debut"]
+    assert rows[2]["isrc"] == isrc(3)
+    assert len(albums.requests) == 4  # two for each album
+
+
+async def test_the_number_of_tracks_of_each_album(albums):
+    one = await playlist.build(albums=["Alpha - Debut"], tracks_per_album=1)
+    every = await playlist.build(albums=["Alpha - Debut"], tracks_per_album=50)
+
+    assert one["tracks"] == ["Alpha - Hit (4:00)"]
+    # The interlude comes last, and the remix is the same song as the hit.
+    assert [t.split(" (")[0] for t in every["tracks"]] == [
+        "Alpha - Hit", "Alpha - Known", "Alpha - Rare", "Alpha - Opening"
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "line", ["1. Alpha - Debut", "12) Alpha - Debut", "Alpha - Debut (1997) (58.20)"]
+)
+async def test_albums_may_come_from_a_chart(albums, line):
+    await playlist.build(albums=[line])
+
+    assert albums.requests[0].url.params["q"] == "Alpha Debut"
+
+
+async def test_albums_do_not_repeat_the_tracks(albums):
+    albums.add(f"{DEEZER}/search/track", {"data": [track(1, 50, "Hit", isrc=isrc(50))]})
+
+    result = await playlist.build(tracks=["Alpha - Hit"], albums=["Alpha - Debut"])
+
+    assert [t.split(" (")[0] for t in result["tracks"]] == [
+        "Alpha - Hit", "Alpha - Known", "Alpha - Rare"
+    ]  # fmt: skip
+
+
+async def test_albums_that_are_not_found_are_reported(albums):
+    result = await playlist.build(albums=["Alpha - Debut", "Charlie - Debut"])
+
+    assert result["track_count"] == 2
+    assert result["not_found"] == [
+        {"name": "Charlie - Debut", "did_you_mean": ["Debut by Alpha"]}
+    ]
+    with pytest.raises(NotFoundError, match="Charlie - Debut"):
+        await playlist.build(albums=["Charlie - Debut"])
+    with pytest.raises(ValueError, match="at most 100 albums"):
+        await playlist.build(albums=[f"Alpha - {i}" for i in range(101)])
+
+
+async def test_an_album_without_any_playable_track(albums):
+    albums._routes[f"{DEEZER}/album/20/tracks"] = []
+    blocked = on_album(2, 7, "Suite", 300, readable=False)
+    albums.add(f"{DEEZER}/album/20/tracks", {"data": [blocked]})
+
+    result = await playlist.build(albums=["Alpha - Debut", "Bravo - Second"])
+
+    assert "country" in result["not_found"][0]["error"]
+
+
 async def test_artists_complete_the_tracks(catalog):
     catalog.add(
         f"{DEEZER}/search/track",
