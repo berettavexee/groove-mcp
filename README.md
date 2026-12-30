@@ -22,8 +22,9 @@ merges **Deezer**, **MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **i
 
 - **One question, one answer.** A single call queries several catalogs, matches the
   results, and returns one record: album, original date, label, genres, credits, cover.
-- **Playlists ready to import.** Songs, albums, artists or a style become a playlist. A
-  link to Soundiiz, or a CSV file, brings it into your streaming account.
+- **From a request to your streaming account.** Songs, albums, artists or a style become a
+  playlist, and a [Soundiiz](https://soundiiz.com) link brings it
+  [into Deezer, Spotify and others](#into-your-streaming-account).
 - **Light on tokens.** Dozens of requests are made, compared and sorted on your computer.
   The assistant makes one call, and reads a short answer.
 - **No account needed.** Everything but Genius and Last.fm works without any key.
@@ -140,6 +141,7 @@ The assistant calls `music_playlist_build`, which answers:
 
 Other things to try:
 
+- *The same playlist, with a link to import it into Deezer.*
 - *A two-hour playlist of Eurodance hits released between 1992 and 1998.*
 - *Here are my favorite albums of the year: make a playlist with two songs of each.*
 - *Who produced "Bitter Sweet Symphony", and which orchestra plays on it?*
@@ -155,7 +157,7 @@ See [Installation](#installation) for the other clients, and
 | `music_track_lookup` | Title and artist, or ISRC | Album, dates, label, genres, BPM, credits, cover, lyrics |
 | `music_album_lookup` | Title and artist, or barcode | Type, original date, label, genres, tracklist, cover, summary |
 | `music_artist_lookup` | Name | Biography, origin, genres, albums, top tracks, similar artists |
-| `music_playlist_build` | Songs, albums, artists or a style | A playlist, saved as a CSV file |
+| `music_playlist_build` | Songs, albums, artists or a style | A playlist, saved as a CSV file, and a link to import it if you ask |
 
 Playlists can be made in four ways, which can be combined:
 
@@ -169,12 +171,30 @@ Playlists can be made in four ways, which can be combined:
 Whatever the way, a censored version is never chosen when Deezer has the original one.
 
 You can also set a duration, a period based on the *original* release dates, and artists to
-leave out. To import the playlist into your streaming account, ask for a link, e.g. "for
-Deezer": the playlist is sent to Soundiiz, where you confirm. Or use the CSV file, with
-services such as TuneMyMusic.
+leave out.
 
 About seventy more tools give access to each catalog separately. They are described, along
 with the way playlists are made, in the [technical documentation](docs/technical.md).
+
+## Into your streaming account
+
+Say where you want the playlist:
+
+> *Make me a 30-minute city pop playlist, with a link to import it into Deezer.*
+
+groove-mcp sends it to [Soundiiz](https://soundiiz.com), which copies playlists between
+streaming services, and the assistant gives you a link. Open it within 24 hours, sign in to
+your streaming service and confirm: groove-mcp never has access to your account.
+
+- **The right recordings.** Tracks are sent with their ISRC. In a test with Deezer, a
+  playlist of 190 tracks arrived complete, with the same recordings in the same order.
+- **Deezer, Spotify, Apple Music, YouTube Music and others.** If Soundiiz does not know the
+  name of your service, you choose it on the page.
+- **No key, and nothing to pay.** The free plan of Soundiiz is enough. A link holds 200
+  tracks: a longer playlist comes with several.
+- **Only if you ask.** The name of the playlist and its songs are sent to Soundiiz only when
+  you want a link. Otherwise you have the CSV file, which stays on your computer and which
+  services such as TuneMyMusic can import.
 
 ## Installation
 
