@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/mascot.png" alt="The groove-mcp mascot: a long-haired dude in a cardigan, sitting cross-legged with headphones around his neck" width="340">
+<img src="assets/mascot.png" alt="The groove-mcp mascot: a long-haired dude in a cardigan and sunglasses, sitting cross-legged" width="340">
 
 # groove-mcp
 
