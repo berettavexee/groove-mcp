@@ -81,6 +81,16 @@ with services such as TuneMyMusic or Soundiiz. It is written to your music folde
 (see `PLAYLIST_DIR`) and never replaces an existing file. This is the only tool that
 writes outside of the cache.
 
+With `import_to`, e.g. "Deezer", "Spotify" or "Apple Music", the answer also has a link to
+[Soundiiz](https://soundiiz.com), where you confirm the import into your account: there is
+no file to load. No key is needed, and the free plan of Soundiiz is enough.
+
+- This is never done by default, because the name of the playlist, its songs and their ISRCs
+  are then sent to Soundiiz.
+- A link is valid for 24 hours and holds 200 tracks: longer playlists have several links.
+- When Soundiiz does not know the service, you choose it on the page. When it does not
+  answer, `notes` says so and the CSV file can still be imported.
+
 ## Tools of each service
 
 ### Deezer (no auth required for public data)
@@ -242,8 +252,8 @@ CACHE_MAX_MB=200
 
 ### Which tools to expose
 
-Many clients load the description of every tool in every conversation: about 39,000
-characters with all of them, but only 6,000 with `GROOVE_SERVICES=music`. These four
+Many clients load the description of every tool in every conversation: about 40,000
+characters with all of them, but only 6,300 with `GROOVE_SERVICES=music`. These four
 tools look up tracks, albums and artists, and build playlists, by querying all the
 catalogs themselves: **start with them**, and add groups when you miss something, e.g.
 `music,deezer,listenbrainz`.
@@ -332,6 +342,7 @@ The command to give to your client is then the full path of `.venv/bin/groove-mc
 - one module per service, returning plain data or Pydantic models
 - `music.py` — lookups merging several services, using `matching.py`
 - `playlist.py` — choice and order of the tracks, CSV file
+- `soundiiz.py` — links to import a playlist into a streaming account
 - `server.py` — the tools; `registry.py` turns them into MCP tools
 
 [finding.md](../finding.md) tells what was measured, what was changed because of it, and what

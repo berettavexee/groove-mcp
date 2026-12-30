@@ -132,6 +132,7 @@ async def music_playlist_build(
     until: int | None = None,
     name: str | None = None,
     save: bool = True,
+    import_to: str | None = None,
 ):
     """Build a playlist in one call, and save it as a CSV file.
 
@@ -166,6 +167,9 @@ async def music_playlist_build(
             period, and listed in `outside_period`.
         name: Name of the playlist and of its file.
         save: Write the file. An existing file is never overwritten.
+        import_to: Streaming service of the user, e.g. "Deezer" or "Spotify". Only when
+            the user asks for a link or an import: the playlist is sent to Soundiiz.
+            Give `import_links` to the user, who opens them within 24 hours to confirm.
     """
     return await playlist.build(
         artists=artists,
@@ -181,6 +185,7 @@ async def music_playlist_build(
         until=until,
         name=name,
         save=save,
+        import_to=import_to,
     )
 
 

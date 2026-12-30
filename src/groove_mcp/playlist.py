@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable, Iterable, Sequence
 from pathlib import Path
 from typing import TypeVar
 
-from . import deezer, genius, http, itunes, musicbrainz
+from . import deezer, genius, http, itunes, musicbrainz, soundiiz
 from .cache import cache_only
 from .config import music_dir, settings
 from .errors import GrooveError, NotFoundError
@@ -59,6 +59,7 @@ BUILD_SECONDS = 45.0  # MCP clients often give up after a minute
 MIN_DATING_SECONDS = 15.0  # however long it took to find the artists
 ROUND_SECONDS = 5.0  # with less time left, nothing more can be dated
 RETRY_SECONDS = 10.0  # with less time left, MusicBrainz has no other chance
+IMPORT_SECONDS = 10.0  # to have a link, once the playlist is ready
 ENOUGH = 0.9  # of the duration asked for
 LOOKAHEAD = 40  # tracks dated in advance, among artists out of the period
 SPARE_RATIO = 1.5  # duration dated, compared to the duration needed
@@ -212,6 +213,18 @@ def _save(name: str, tracks: list[dict], isrcs: dict[int, str]) -> Path:
                 ]
             )
     return path
+
+
+def _to_import(track: dict, isrcs: dict[int, str]) -> dict:
+    """What Soundiiz needs to find a track on another service."""
+    return prune(
+        {
+            "title": track["title"],
+            "artists": [track["artist"]["name"]],
+            "album": track["album"]["title"],
+            "isrc": isrcs.get(track["id"]),
+        }
+    )
 
 
 def _original_year(deezer_year: int | None, known: int | None, isrc: str) -> int | None:
@@ -758,6 +771,7 @@ async def build(
     until: int | None = None,
     name: str | None = None,
     save: bool = True,
+    import_to: str | None = None,
 ) -> dict:
     """Build a playlist from songs, or the popular tracks of albums, artists or a style.
 
@@ -861,17 +875,26 @@ async def build(
     name = (name or "").strip() or " ".join(
         ["Playlist", *([style] if style else artists[:1])]
     )
-    file = None
-    if save:
+    file, links = None, []
+    if save or import_to:
         isrcs = {t["id"]: t["isrc"] for t in chosen if t.get("isrc")}
         others = await deezer.get_identities(
             t["id"] for t in chosen if t["id"] not in isrcs
         )
         isrcs |= {track_id: i["isrc"] for track_id, i in others.items()}
+    if save:
         try:
             file = str(_save(name, chosen, isrcs))
         except OSError as exc:
             notes.append(f"The file could not be written: {exc.strerror}")
+    if import_to:
+        try:
+            with time_limit(IMPORT_SECONDS):
+                links = await soundiiz.create_import_links(
+                    name, [_to_import(t, isrcs) for t in chosen], import_to
+                )
+        except GrooveError as exc:
+            notes.append(f"No import link: {exc}")
 
     def describe(track: dict) -> str:
         details = [_clock(track["duration"]), str(dates.years.get(track["id"]) or "")]
@@ -886,6 +909,7 @@ async def build(
             "duration": _clock(sum(t["duration"] for t in chosen)),
             "track_count": len(chosen),
             "file": file,
+            "import_links": links,
             "tracks": [describe(t) for t in chosen],
             "tracks_per_artist": dict(
                 Counter(t["artist"]["name"] for t in chosen).most_common()

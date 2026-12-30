@@ -1,6 +1,7 @@
 """Tests for the playlist builder."""
 
 import csv
+import json
 from itertools import pairwise
 from pathlib import Path
 
@@ -16,6 +17,7 @@ MB = "https://musicbrainz.org/ws/2/recording"
 ITUNES = "https://itunes.apple.com/search"
 GENIUS = "https://api.genius.com/search"
 LISTENBRAINZ = "https://labs.api.listenbrainz.org/recording-search/json"
+SOUNDIIZ = "https://soundiiz.com/go/import-playlist"
 NAMES = {1: "Alpha", 2: "Bravo", 3: "Charlie", 4: "Delta"}
 
 
@@ -280,6 +282,45 @@ async def test_a_failed_write_does_not_lose_the_playlist(
 
     assert result["tracks"]
     assert "could not be written" in result["notes"][0]
+
+
+async def test_a_link_to_import_the_playlist(catalog):
+    catalog.add(SOUNDIIZ, {"status": "success", "shareUrl": f"{SOUNDIIZ}/abc"})
+
+    result = await playlist.build(
+        artists=["Alpha"], duration_minutes=10, name="Mix", save=False, import_to="any"
+    )
+
+    assert result["import_links"] == [f"{SOUNDIIZ}/abc"]
+    assert "file" not in result
+    sent = json.loads(catalog.requests[-1].content)
+    assert sent["title"] == "Mix"
+    assert len(sent["tracklist"]) == result["track_count"]
+    assert sent["tracklist"][0] == {
+        "title": "Song 0",
+        "artists": ["Alpha"],
+        "album": "Album",
+        "isrc": "FRZ032001000",
+    }
+
+
+async def test_nothing_is_sent_unless_asked(catalog):
+    result = await playlist.build(artists=["Alpha"], duration_minutes=10)
+
+    assert "import_links" not in result
+    assert SOUNDIIZ not in catalog.urls()
+
+
+async def test_a_failed_import_does_not_lose_the_playlist(catalog):
+    catalog.add(SOUNDIIZ, status=503)
+
+    result = await playlist.build(
+        artists=["Alpha"], duration_minutes=10, import_to="Deezer"
+    )
+
+    assert Path(result["file"]).exists()
+    assert "import_links" not in result
+    assert "No import link: Soundiiz is unavailable" in result["notes"][0]
 
 
 async def test_unknown_artists_are_reported(catalog):

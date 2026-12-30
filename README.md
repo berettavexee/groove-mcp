@@ -18,8 +18,8 @@ merges **Deezer**, **MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **i
 
 - **One question, one answer.** A single call queries several catalogs, matches the
   results, and returns one record: album, original date, label, genres, credits, cover.
-- **Playlists ready to import.** Songs, albums, artists or a style become a CSV file, which
-  services such as TuneMyMusic or Soundiiz send to your streaming account.
+- **Playlists ready to import.** Songs, albums, artists or a style become a playlist. A
+  link to Soundiiz, or a CSV file, brings it into your streaming account.
 - **Light on tokens.** Dozens of requests are made, compared and sorted on your computer.
   The assistant makes one call, and reads a short answer.
 - **No account needed.** Everything but Genius and Last.fm works without any key.
@@ -159,8 +159,9 @@ Playlists can be made in four ways, which can be combined:
 - **By style**, e.g. "thrash metal" or "city pop": what people put in their public playlists.
 
 You can also set a duration, a period based on the *original* release dates, and artists to
-leave out. The CSV file can be imported into a streaming account with services such as
-TuneMyMusic or Soundiiz.
+leave out. To import the playlist into your streaming account, ask for a link, e.g. "for
+Deezer": the playlist is sent to Soundiiz, where you confirm. Or use the CSV file, with
+services such as TuneMyMusic.
 
 About seventy more tools give access to each catalog separately. They are described, along
 with the way playlists are made, in the [technical documentation](docs/technical.md).
