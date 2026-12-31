@@ -4,7 +4,7 @@ Apple publishes its daily most-played charts as public RSS/JSON feeds, one per
 country, without authentication:
 https://rss.marketingtools.apple.com/api/v2/{country}/music/most-played/{n}/{kind}.json
 
-Feeds are updated daily, so answers are cached for an hour.
+Feeds are updated daily, so answers are cached until midnight.
 Docs: https://rss.marketingtools.apple.com/
 """
 
@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .cache import rest_of_day
 from .errors import UpstreamUnavailableError
 from .http import ApiClient
 
@@ -92,6 +93,7 @@ async def chart(kind: str, country: str = "US", limit: int = 100) -> dict:
         f"/{country}/music/most-played/{MAX_CHART}/{kind}.json",
         check=_check,
         transform=_trim_feed,
+        ttl=rest_of_day,
         not_found=f"No Apple Music {kind} chart for country {country!r}",
     )
     return _parse(data, kind, limit)

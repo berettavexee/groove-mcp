@@ -3,7 +3,7 @@
 kworb publishes daily/weekly charts scraped from the streaming services, with
 stream counts on Spotify pages and points on Apple Music pages. There is no API;
 the pages are plain HTML tables, parsed here with the standard library. One request
-per second, and answers are cached for an hour.
+per second, and answers are cached until midnight.
 
 - Spotify per country: /spotify/country/{country}_{period}.html
 - Apple Music songs:    /charts/apple_s/{country}.html, worldwide at /apple_songs/
@@ -15,6 +15,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict
 
+from .cache import rest_of_day
 from .errors import UpstreamUnavailableError
 from .http import ApiClient
 
@@ -162,6 +163,7 @@ async def spotify_chart(
     entries = await _api.get_text(
         f"/spotify/country/{country}_{period}.html",
         transform=_parse_page,
+        ttl=rest_of_day,
         not_found=f"No kworb Spotify chart for {country!r} ({period})",
     )
     return [KworbChartEntry(**e) for e in entries[: max(1, min(limit, MAX_CHART))]]
@@ -179,6 +181,7 @@ async def apple_chart(
     entries = await _api.get_text(
         path,
         transform=_parse_page,
+        ttl=rest_of_day,
         not_found=f"No kworb Apple Music chart for {country or 'the world'!r}",
     )
     return [KworbChartEntry(**e) for e in entries[: max(1, min(limit, MAX_CHART))]]

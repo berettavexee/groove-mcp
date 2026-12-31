@@ -1,5 +1,7 @@
 """Tests for the merged charts, and the playlists made from them."""
 
+from datetime import datetime
+
 import pytest
 
 from groove_mcp import charts, playlist
@@ -159,6 +161,27 @@ async def test_a_playlist_from_the_charts(hits):
         "Songs of the charts not found on Deezer: Nobody - Unknown Song",
     ]
     assert "not_found" not in result
+
+
+@pytest.mark.parametrize("place", ["fr", "world"])
+async def test_charts_are_asked_for_once_a_day(api, monkeypatch, place):
+    api.add(SPOTIFY_FR, content=spotify("A - One"))
+    api.add(APPLE, apple("B - Two"))
+    api.add(f"{KWORB}/spotify/country/global_daily.html", content=spotify("A - One"))
+    api.add(f"{KWORB}/apple_songs/index.html", content=spotify("B - Two"))
+    api.add(SHAZAM, content=b"Rank,Artist,Title\n1,C,Three\n")
+    now = datetime(2026, 12, 31, 0, 5).timestamp()
+    monkeypatch.setattr("groove_mcp.cache.time.time", lambda: now)
+    first = await charts.get_chart(place)
+    asked = len(api.urls())
+
+    now = datetime(2026, 12, 31, 23, 55).timestamp()
+    assert await charts.get_chart(place) == first
+    assert len(api.urls()) == asked == len(first.sources)
+
+    now = datetime(2027, 1, 1, 0, 5).timestamp()
+    await charts.get_chart(place)
+    assert len(api.urls()) == 2 * asked
 
 
 async def test_a_refusal_of_deezer_is_not_a_missing_song(hits, monkeypatch):

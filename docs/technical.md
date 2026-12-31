@@ -403,12 +403,14 @@ Searches, lists and items without a date use the TTL of their service:
 | Deezer / iTunes / Genius / TheAudioDB / ListenBrainz Labs | 24 hours |
 | Internet Archive / AniList / VocaDB / Radio Browser | 24 hours |
 | Last.fm / ListenBrainz | 1 hour |
-| Charts of Apple Music, Shazam and kworb | 1 hour |
+| Charts of Apple Music, Shazam and kworb | Until midnight, local time |
 
 Deezer always uses 24 hours, because ranks, fan counts, rights and availability change
 even for old releases, or 1 hour when nothing was found, as it may have just been
 released. A Shazam track is kept for 24 hours. ListenBrainz "playing now" and recent
 listens are never cached.
+
+A chart is thus the same all day long, and is asked for again the next day.
 
 An error is never cached, even when an API returns it with HTTP 200, nor is a page without
 the chart that was asked for.

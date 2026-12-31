@@ -6,7 +6,7 @@ own web player uses:
 - track:  https://amp.shazam.com/discovery/v5/{lang}/{country}/iphone/-/track/{id}
 
 No authentication is required, but the service rate limits aggressively, so one
-request per second is enforced here. Charts are weekly, cached for an hour.
+request per second is enforced here. Charts are cached until midnight.
 """
 
 import csv
@@ -15,6 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .cache import rest_of_day
 from .errors import GrooveError, UpstreamUnavailableError
 from .http import ApiClient
 
@@ -84,6 +85,7 @@ async def get_chart(
     entries = await _charts.get_text(
         _chart_path(genre),
         transform=_parse_chart_csv,
+        ttl=rest_of_day,
         not_found=f"No Shazam chart for genre {genre!r}"
         if genre
         else "No Shazam world chart",

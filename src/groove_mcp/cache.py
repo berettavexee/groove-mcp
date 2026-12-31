@@ -28,7 +28,7 @@ import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -54,9 +54,9 @@ DEFAULT_TTLS: dict[str, float] = {
     "theaudiodb": 86400,  # 24 hours
     "wikipedia": 604800,  # 7 days
     "acousticbrainz": FOREVER,  # the audio of a recording is analyzed only once
-    "apple": 3600,  # 1 hour (daily charts)
-    "shazam": 3600,  # 1 hour (weekly charts)
-    "kworb": 3600,  # 1 hour (daily charts)
+    "apple": 86400,  # 24 hours, but charts are kept until midnight: see rest_of_day
+    "shazam": 86400,  # same
+    "kworb": 86400,  # same
     "archiveorg": 86400,  # 24 hours
     "anilist": 86400,  # 24 hours
     "vocadb": 86400,  # 24 hours
@@ -466,6 +466,13 @@ async def cached_items(
         for item_id, value in fetched.items():
             _write(service, f"{endpoint}/{item_id}", value, None, ttl(value))
     return items | expired | fetched, True
+
+
+def rest_of_day(_: Any = None) -> float:
+    """Lifetime of the charts: each one is asked for once a day, until midnight here."""
+    now = time.time()
+    tomorrow = datetime.fromtimestamp(now).date() + timedelta(days=1)
+    return datetime.combine(tomorrow, datetime.min.time()).timestamp() - now
 
 
 def year_ttl(year: int | None) -> int:
