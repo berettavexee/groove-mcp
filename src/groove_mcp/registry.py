@@ -23,7 +23,12 @@ from .output import to_json
 logger = logging.getLogger(__name__)
 
 # Groups that are useless without a credential, and the setting holding it.
-REQUIRED_KEYS = {"lastfm": "lastfm_api_key", "genius": "genius_access_token"}
+REQUIRED_KEYS = {
+    "lastfm": "lastfm_api_key",
+    "genius": "genius_access_token",
+    "fanarttv": "fanarttv_api_key",
+    "discogs": "discogs_token",
+}
 
 
 @dataclass(frozen=True)

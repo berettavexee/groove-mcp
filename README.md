@@ -18,7 +18,10 @@ back.*
 
 groove-mcp is an [MCP](https://modelcontextprotocol.io) server for music metadata. It
 merges **Deezer**, **MusicBrainz**, **ListenBrainz**, **Cover Art Archive**, **iTunes**,
-**LRCLIB**, **TheAudioDB** and **Wikipedia**, plus **Genius** and **Last.fm** with a key.
+**LRCLIB**, **TheAudioDB**, **AcousticBrainz**, **Wikipedia**, **Apple Music charts**,
+**Shazam**, **kworb**, **Internet Archive**, **AniList**, **VocaDB**, **IMSLP** and
+**Radio Browser**, plus **Genius**, **Last.fm**, **Fanart.tv** and **Discogs** with a
+key.
 
 - **One question, one answer.** A single call queries several catalogs, matches the
   results, and returns one record: album, original date, label, genres, credits, cover.
@@ -242,6 +245,12 @@ GROOVE_SERVICES=music
 
 # Genius — free token from https://genius.com/api-clients, for more reliable years
 GENIUS_ACCESS_TOKEN=your_token_here
+
+# Fanart.tv — free personal key from https://fanart.tv/get-an-api-key, for artwork
+FANARTTV_API_KEY=your_key_here
+
+# Discogs — personal access token from https://www.discogs.com/settings/developers
+DISCOGS_TOKEN=your_token_here
 
 # Where playlists are written. Default: the music folder of your desktop
 PLAYLIST_DIR=~/Music

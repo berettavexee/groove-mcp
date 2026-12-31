@@ -1,0 +1,218 @@
+{
+ "pagination": {
+  "page": 1,
+  "pages": 5,
+  "per_page": 2,
+  "items": 10,
+  "urls": {
+   "last": "https://api.discogs.com/database/search?barcode=724384960612&type=release&per_page=2&page=5",
+   "next": "https://api.discogs.com/database/search?barcode=724384960612&type=release&per_page=2&page=2"
+  }
+ },
+ "results": [
+  {
+   "country": "Europe",
+   "year": "2022",
+   "format": [
+    "Vinyl",
+    "LP",
+    "Album",
+    "Reissue"
+   ],
+   "label": [
+    "ADA",
+    "Daft Life Ltd.",
+    "Daft Life Ltd.",
+    "Warner Music France",
+    "ADA France",
+    "Concord Music Publishing",
+    "Delabel Editions",
+    "Daft Music",
+    "TTufftoney Music",
+    "Mycenae Music Publishing Co.",
+    "Sneakarican Music",
+    "Edwin Birdsong Music",
+    "Third World Publishing",
+    "Chesyl Publishing",
+    "Kamakazi Music Corp.",
+    "SwaneeBravo! Music",
+    "Daft Life",
+    "Translab"
+   ],
+   "type": "release",
+   "genre": [
+    "Electronic"
+   ],
+   "style": [
+    "Disco",
+    "House",
+    "Electro",
+    "French House"
+   ],
+   "id": 26031499,
+   "barcode": [
+    "0 190296 617164",
+    "0190296617164",
+    "GEMA BIEM",
+    "0724384960612 A4.. MPZ-TR",
+    "0724384960612 B5.. MPZ-TR 6",
+    "0724384960612 C[3 crossed]5 MPZ-TR 10",
+    "0724384960612 D[3 crossed]5 MPZ-TR 9",
+    "0724384960612 A4.. MPZ-TR 18",
+    "0724384960612 B5.. MPZ-TR 10",
+    "0724384960612 C[3 crossed]5 MPZ-TR 4",
+    "0724384960612 D[3 crossed]5 MPZ-TR 1",
+    "0724384960612 A4.. MPZ-TR",
+    "0724384960612 B5.. MPZ-TR",
+    "0724384960612 C[3 crossed]5 MPZ-TR 14",
+    "0724384960612 D[3 crossed]5 MPZ-TR 12",
+    "0190296617164"
+   ],
+   "master_id": 26647,
+   "master_url": "https://api.discogs.com/masters/26647",
+   "uri": "/release/26031499-Daft-Punk-Discovery",
+   "catno": "0190296617164",
+   "title": "Daft Punk - Discovery",
+   "thumb": "https://i.discogs.com/dUNgtiVfvu5ymwQR5NsHZU4WvBDk9fbgQWnfG8KQ-vU/rs:fit/g:sm/q:40/h:150/w:150/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTI2MDMx/NDk5LTE2NzYwMjgx/OTEtNzYzNi5qcGVn.jpeg",
+   "cover_image": "https://i.discogs.com/8z6hsrndk_8VY9DCKFA0C59dmUQRavhfeIQIzJWx38I/rs:fit/g:sm/q:90/h:558/w:600/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTI2MDMx/NDk5LTE2NzYwMjgx/OTEtNzYzNi5qcGVn.jpeg",
+   "resource_url": "https://api.discogs.com/releases/26031499",
+   "community": {
+    "want": 1719,
+    "have": 8447
+   },
+   "format_quantity": 2,
+   "formats": [
+    {
+     "name": "Vinyl",
+     "qty": "2",
+     "text": "Gatefold",
+     "descriptions": [
+      "LP",
+      "Album",
+      "Reissue"
+     ]
+    }
+   ],
+   "user_data": {
+    "in_wantlist": false,
+    "in_collection": false
+   }
+  },
+  {
+   "country": "USA & Europe",
+   "year": "2021",
+   "format": [
+    "Vinyl",
+    "LP",
+    "Album",
+    "Reissue"
+   ],
+   "label": [
+    "ADA",
+    "Daft Life Ltd.",
+    "Daft Life Ltd.",
+    "Warner Music France",
+    "ADA France",
+    "Concord Music Publishing",
+    "Delabel Editions",
+    "Daft Music",
+    "TTufftoney Music",
+    "2P'sW Music",
+    "Mycenae Music Publishing Co.",
+    "Sneakarican Music",
+    "Edwin Birdsong Music",
+    "WB Music",
+    "Third World Publishing",
+    "Chesyl Publishing",
+    "Kamakazi Music Corp.",
+    "SwaneeBravo! Music",
+    "Careers-BMG Music Publishing",
+    "Daft Life",
+    "Translab",
+    "MPO"
+   ],
+   "type": "release",
+   "genre": [
+    "Electronic"
+   ],
+   "style": [
+    "Disco",
+    "House",
+    "Electro",
+    "French House"
+   ],
+   "id": 21357955,
+   "barcode": [
+    "0 190296 617164",
+    "190296617164",
+    "BMI",
+    "ASCAP",
+    "0724384960612 A4 MPZ-TR [MPO logo] 21248445",
+    "0724384960612 B5 MPZ-TR [MPO logo] 22250563",
+    "0724384960612 C5 MPZ-TR [MPO logo] 21248540",
+    "0724384960612 D5 MPZ-TR [MPO logo] 21248541",
+    "0724384960612 A4 MPZ-TR",
+    "0724384960612 B5 MPZ-TR [MPO logo] 21242759",
+    "0724384960612 C5 MPZ-TR [MPO logo] 21240437",
+    "0724384960612 D5 MPZ-TR",
+    "0724384960612 A4 MPZ-TR [MPO logo] 22250565",
+    "0724384960612 B5 MPZ-TR [MPO logo] 22250563",
+    "0724384960612 C5 MPZ-TR [MPO logo] 21248408",
+    "0724384960612 D5 MPZ-TR [MPO logo] 21248406",
+    "0724384960612 A4 MPZ-TR [MPO logo]® 21242678",
+    "0724384960612 B3̶5 MPZ-TR [MPO logo]® 21242677",
+    "0724384960612 C3̶5 MPZ-TR [MPO logo]® 21239853",
+    "0724384960612 D3̶5 MPZ-TR [MPO logo]® 21239854",
+    "07243849606A2 A4 MPZ-TR",
+    "07243849606A2 B5 MPZ-TR [MPO logo] 21243201",
+    "07243849606A2 C5 MPZ-TR [MPO logo] 21240437 ",
+    "07243849606A2 D5 MPZ-TR [MPO logo] 21242949",
+    "0724384960612 A4 MPZ-TR [MPO logo]® 21239851",
+    "0724384960612 B3̶5 MPZ-TR [MPO logo]® 21240574",
+    "0724384960612 C3̶5 MPZ-TR [MPO logo]® 21240152",
+    "0724384960612 D3̶5 MPZ-TR [MPO logo]® 21226054",
+    "07243849606A2 A4 MPZ-TR",
+    "0724384960612 D3̶5 MPZ-TR [MPO logo]® 21247689",
+    "07243849606A2 D3̶5 MPZ-TR [MPO logo]® 22 250609",
+    "07243849606A2 D3̶5 MPZ-TR [MPO logo]® 22 250231",
+    "0724384960612 A4 MPZ-TR [MPO logo]®21 247638",
+    "0724384960612 B3̶5 MPZ-TR [MPO logo]®21 247378",
+    "0724384960612 C3̶5 MPZ-TR [MPO logo]®21 248588",
+    "0724384960612 D3̶5 MPZ-TR [MPO logo]®21 248722",
+    "0724384960612 A4 MPZ-TR [MPO logo]®21 240032",
+    "0724384960612 B3̶ 5 MPZ-TR [MPO logo]®21 241191",
+    "0724384960612 C3̶ 5 MPZ-TR [MPO logo]®21 240090",
+    "0724384960612 D3̶ 5 MPZ-TR [MPO logo]®21 242980"
+   ],
+   "master_id": 26647,
+   "master_url": "https://api.discogs.com/masters/26647",
+   "uri": "/release/21357955-Daft-Punk-Discovery",
+   "catno": "0190296617164",
+   "title": "Daft Punk - Discovery",
+   "thumb": "https://i.discogs.com/PpqYW4lq91H2OpF-zGKrA_8o_jyRidibChYeerTDaYg/rs:fit/g:sm/q:40/h:150/w:150/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTIxMzU3/OTU1LTE2NDYwOTU1/NDYtOTc5NS5qcGVn.jpeg",
+   "cover_image": "https://i.discogs.com/HE2HTU2AEbHjBoLJvNfmCWIRh28VnXgom1dKJ8pyQA4/rs:fit/g:sm/q:90/h:600/w:600/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTIxMzU3/OTU1LTE2NDYwOTU1/NDYtOTc5NS5qcGVn.jpeg",
+   "resource_url": "https://api.discogs.com/releases/21357955",
+   "community": {
+    "want": 4383,
+    "have": 19854
+   },
+   "format_quantity": 2,
+   "formats": [
+    {
+     "name": "Vinyl",
+     "qty": "2",
+     "text": "Gatefold",
+     "descriptions": [
+      "LP",
+      "Album",
+      "Reissue"
+     ]
+    }
+   ],
+   "user_data": {
+    "in_wantlist": false,
+    "in_collection": false
+   }
+  }
+ ]
+}

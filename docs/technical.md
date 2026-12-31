@@ -214,6 +214,96 @@ charts for free.
 - `lastfm_track_info` / `lastfm_artist_info` / `lastfm_album_info` — Tags, wiki, stats
 - `lastfm_similar_tracks` / `lastfm_similar_artists` — Discover similar music
 
+### AcousticBrainz (no auth required)
+Audio features analyzed from the recording with Essentia, keyed by MusicBrainz
+recording ID. One request per second, enforced; answers never change, so they are
+cached forever, for each recording. Up to 25 recordings per query with
+`acousticbrainz_features`.
+- `acousticbrainz_high_level` — Classifiers with their probability: danceability, mood
+  (happy, sad, aggressive...), genre (four taxonomies), voice/instrumental, timbre, dance
+  style, gender; plus the analyzed file's tags (artist, title, album, length)
+- `acousticbrainz_low_level` — Rhythm (BPM, beats, onset rate), tonal (key, chords,
+  tuning) and the scalar descriptors (loudness, dissonance, dynamic complexity...)
+- `acousticbrainz_features` — Both, compact, for a list of recordings (100 at most);
+  recordings without data are in `missing`, and those of a failed query in `unanswered`
+
+### Apple Music charts (public RSS feeds, no auth required)
+Daily most-played charts per country, from Apple's public feeds.
+- `apple_chart_songs` — Most-played songs of a country: artist, Apple Music URL,
+  artwork, release date, genres, advisory rating
+- `apple_chart_albums` — Most-played albums of a country
+
+### Shazam (no auth required)
+Shazam's own endpoints, no key: the world chart as CSV, and track details as JSON.
+Only the world charts are still served this way; per-country and per-city CSV paths
+answer 404.
+- `shazam_chart` — World top 200, overall or per genre (e.g. "pop", "k-pop")
+- `shazam_track` — By Shazam track id: title, artist, ISRC, genres, cover, and
+  Spotify/Deezer/Apple Music/YouTube links when Shazam has them
+
+### kworb (no auth required)
+kworb.net publishes the charts it scrapes from the services, per country, daily or
+weekly. No API: the HTML tables are parsed. Entries carry ranks, peak, days or weeks on
+chart, and the page's unit — streams on Spotify pages, points on Apple Music pages. The
+charts of a country on Apple Music only have ranks.
+- `kworb_spotify_chart` — Spotify chart of a country: `daily`, `weekly`,
+  `daily_totals`, `weekly_totals`
+- `kworb_apple_chart` — Apple Music songs chart, worldwide or of a country
+
+### Internet Archive (no auth required)
+archive.org's public search and metadata APIs; the Live Music Archive (collection
+`etree`) holds concert recordings with setlists, taper and source.
+- `archiveorg_search` — Search items, `etree` by default; the query is archive.org
+  syntax, e.g. 'creator:"Grateful Dead" AND date:1977*'
+- `archiveorg_item` — Full metadata of one item: date, venue, source, taper, setlist...
+
+### AniList (GraphQL, no auth required)
+Anime and manga metadata. 30 requests per minute without a key, enforced.
+- `anilist_search` — Search ANIME or MANGA: titles, score, genres, studios
+- `anilist_media` — One entry by id, with staff and relations (sequels, adaptations...)
+
+### VocaDB (no auth required)
+The Vocaloid/UTAU community database: songs with artists, ratings and PV links.
+- `vocadb_search_songs` — Search songs by title, even partial; best rated first
+- `vocadb_search_artists` — Search artists (producers, singers, circles)
+
+### IMSLP (MediaWiki API, no auth required)
+Public-domain sheet music library. One request per second, as MediaWiki asks.
+- `imslp_search` — Search works, with their scores, or composers; `kind` is "work" or
+  "composer"
+
+### Radio Browser (no auth required)
+The community directory of 50,000+ internet radio stations.
+- `radiobrowser_search_stations` — By name, tag or country; stream URL, homepage,
+  votes, codec
+
+### Fanart.tv (free personal API key required)
+Hidden until `FANARTTV_API_KEY` is set. Community artwork keyed by MusicBrainz IDs,
+like the Cover Art Archive but with artist logos, backgrounds and CD art. With a
+personal key, new images appear after a 2-day delay.
+- `fanarttv_artist` — Artist thumbs, backgrounds, HD/standard logos, clearart,
+  banner, each with URL, language and likes
+- `fanarttv_album` — Per release of a release group: album covers and CD art
+
+### Discogs (free personal access token required)
+Hidden until `DISCOGS_TOKEN` is set (https://www.discogs.com/settings/developers).
+60 authenticated requests per minute, enforced. A release is one pressing, and a master
+the album whatever its pressing; each has its own IDs.
+- `discogs_search` — Database search by text or by barcode (UPC/EAN);
+  `type` is "release", "master", "artist" or "label"
+- `discogs_release` — One pressing: labels and catalog numbers, formats, tracklist with
+  the artists and credits of each track, credits by role, images, barcode, master id
+- `discogs_master` — An album: year of the first pressing, genres, tracklist, main release
+- `discogs_artist` — Profile, images, members, aliases, external URLs
+
+### MusicBrainz ratings
+- `musicbrainz_ratings` — Community rating (0-5, vote count) of a recording, release
+  group, artist, work or label; `inc=ratings` needs no auth. Releases have no rating
+
+### ListenBrainz similar recordings
+- `listenbrainz_similar_recordings` — Track-level similarity from shared listening
+  sessions, complementing `listenbrainz_similar_artists`
+
 ## Configuration
 
 Everything is optional. Set environment variables, or write them to
@@ -226,6 +316,12 @@ GROOVE_SERVICES=music
 
 # Genius — free token from https://genius.com/api-clients
 GENIUS_ACCESS_TOKEN=your_token_here
+
+# Fanart.tv — free personal key from https://fanart.tv/get-an-api-key
+FANARTTV_API_KEY=your_key_here
+
+# Discogs — personal access token from https://www.discogs.com/settings/developers
+DISCOGS_TOKEN=your_token_here
 
 # TheAudioDB — personal key, instead of the public test key
 THEAUDIODB_API_KEY=your_key_here
@@ -281,13 +377,19 @@ Searches, lists and items without a date use the TTL of their service:
 | Service | Default TTL |
 |---------|-------------|
 | LRCLIB | 30 days |
-| MusicBrainz / Cover Art Archive / Wikipedia | 7 days |
+| MusicBrainz / Cover Art Archive / Wikipedia / Fanart.tv / IMSLP / Discogs | 7 days |
 | Deezer / iTunes / Genius / TheAudioDB / ListenBrainz Labs | 24 hours |
+| Internet Archive / AniList / VocaDB / Radio Browser | 24 hours |
 | Last.fm / ListenBrainz | 1 hour |
+| Charts of Apple Music, Shazam and kworb | 1 hour |
 
 Deezer always uses 24 hours, because ranks, fan counts, rights and availability change
 even for old releases, or 1 hour when nothing was found, as it may have just been
-released. ListenBrainz "playing now" and recent listens are never cached.
+released. A Shazam track is kept for 24 hours. ListenBrainz "playing now" and recent
+listens are never cached.
+
+An error is never cached, even when an API returns it with HTTP 200, nor is a page without
+the chart that was asked for.
 
 Data that hardly ever changes is cached for each track, whatever the request it came
 from. A new playlist only asks for the tracks never seen before:
@@ -295,9 +397,11 @@ from. A new playlist only asks for the tracks never seen before:
 | Data | TTL |
 |------|-----|
 | ISRC and Deezer date | None: they never expire |
+| Audio features of AcousticBrainz | None: they never expire |
+| Recording that AcousticBrainz does not know | 30 days |
 | Original release year | 1 year, as catalogs correct their mistakes |
 | Original release year that no one knows yet | 7 days |
-| What is known of similar artists | 30 days |
+| What is known of similar artists and recordings | 30 days |
 | Public playlists that describe a style | 7 days |
 
 Expired entries are kept for 90 days as a fallback. When an API is down or saturated, it

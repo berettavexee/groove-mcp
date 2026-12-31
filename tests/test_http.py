@@ -279,3 +279,17 @@ async def test_a_truncated_answer_is_requested_again(api, client):
 
     assert await client.get("/item") == {"id": 1}
     assert len(api.requests) == 2
+
+
+async def test_a_post_is_only_cached_on_request(api, client):
+    api.add("https://api.example/x", {"n": 1})
+
+    for _ in range(2):
+        await client.post("/x", {"q": "a"})
+    assert len(api.requests) == 2
+
+    for _ in range(2):
+        await client.post("/x", {"q": "a"}, cache=True)
+    assert len(api.requests) == 3
+    await client.post("/x", {"q": "b"}, cache=True)  # the body is part of the key
+    assert len(api.requests) == 4

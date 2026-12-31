@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     listenbrainz_token: str = ""
     genius_access_token: str = ""
     theaudiodb_api_key: str = ""
+    fanarttv_api_key: str = ""
+    discogs_token: str = ""
 
     cache_db_path: str = "~/.cache/groove-mcp/cache.db"
     cache_enabled: bool = True

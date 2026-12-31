@@ -151,9 +151,48 @@ class ApiClient:
             return await fetch()
         return await cached_get(self.service, path, params, fetch, ttl=ttl)
 
-    async def post(self, path: str, body: Any) -> Any:
-        """Read a JSON document that is requested with a POST, without the cache."""
-        return await self._request(f"{self.base_url}{path}", {}, None, None, body)
+    async def post(
+        self,
+        path: str,
+        body: Any,
+        *,
+        check: Callable[[Any], None] | None = None,
+        cache: bool = False,
+    ) -> Any:
+        """Read a JSON document that is requested with a POST.
+
+        Not cached by default, as a POST may have an effect. With `cache`, for the APIs
+        that are queried this way, the whole body is part of the cache key.
+        """
+
+        async def fetch() -> Any:
+            return await self._request(f"{self.base_url}{path}", {}, check, None, body)
+
+        if not cache or not settings.cache_enabled:
+            return await fetch()
+        return await cached_get(self.service, path, {"body": body}, fetch)
+
+    async def get_text(
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+        *,
+        transform: Callable[[str], Any] | None = None,
+        ttl: float | Callable[[Any], float] | None = None,
+        cache: bool = True,
+        not_found: str | None = None,
+    ) -> Any:
+        """GET a text document (CSV, HTML), from the cache when possible."""
+
+        async def fetch() -> Any:
+            text = await self._request(
+                f"{self.base_url}{path}", params or {}, None, not_found, as_text=True
+            )
+            return transform(text) if transform else text
+
+        if not cache or not settings.cache_enabled:
+            return await fetch()
+        return await cached_get(self.service, path, params, fetch, ttl=ttl)
 
     async def _request(
         self,
@@ -162,12 +201,16 @@ class ApiClient:
         check: Callable[[Any], None] | None,
         not_found: str | None,
         body: Any = None,
+        *,
+        as_text: bool = False,
     ) -> Any:
         deadline = min(clock() + RETRY_BUDGET, _deadline.get())
         for attempt in range(1, MAX_INVITED_ATTEMPTS + 1):
             await self._throttle()
             try:
-                return await self._send(url, params, check, not_found, body)
+                return await self._send(
+                    url, params, check, not_found, body, as_text=as_text
+                )
             except GrooveError as exc:
                 invited = getattr(exc, "retry_after", 0.0)
                 delay = invited or 2.0 ** (attempt - 1)
@@ -185,6 +228,8 @@ class ApiClient:
         check: Callable[[Any], None] | None,
         not_found: str | None,
         body: Any = None,
+        *,
+        as_text: bool = False,
     ) -> Any:
         headers = {"User-Agent": settings.http_user_agent or self._user_agent}
         if self._headers:
@@ -228,7 +273,9 @@ class ApiClient:
         if resp.is_error:
             raise GrooveError(f"{self.label} returned HTTP {status}{_detail(resp)}")
 
-        if not resp.content.strip():
+        if as_text:
+            data: Any = resp.text
+        elif not resp.content.strip():
             data = None
         else:
             try:

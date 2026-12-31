@@ -33,7 +33,7 @@ async def test_services_without_their_key_are_hidden():
     groups = {name.partition("_")[0] for name in await tools()}
 
     assert {"music", "deezer", "musicbrainz", "wikipedia", "cache"} <= groups
-    assert not groups & {"genius", "lastfm"}
+    assert not groups & {"genius", "lastfm", "fanarttv", "discogs"}
 
 
 async def test_a_key_reveals_its_service(monkeypatch):

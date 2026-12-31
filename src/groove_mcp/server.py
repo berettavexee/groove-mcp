@@ -1,7 +1,9 @@
 """groove-mcp — MCP server for music metadata search.
 
 Sources: Deezer, ListenBrainz, MusicBrainz, Cover Art Archive, iTunes, LRCLIB,
-TheAudioDB, Wikipedia, and optionally Genius and Last.fm.
+TheAudioDB, Wikipedia, AcousticBrainz, Apple Music charts, Shazam, kworb,
+Internet Archive, AniList, VocaDB, IMSLP, Radio Browser, and optionally Genius,
+Last.fm, Fanart.tv and Discogs with a key.
 
 Tools return plain data: `registry.tool` turns it into JSON and reports errors.
 """
@@ -9,18 +11,29 @@ Tools return plain data: `registry.tool` turns it into JSON and reports errors.
 from typing import Any, Literal
 
 from . import (
+    acousticbrainz,
+    anilist,
+    apple,
+    archiveorg,
     cache,
     coverart,
     deezer,
+    discogs,
+    fanarttv,
     genius,
+    imslp,
     itunes,
+    kworb,
     lastfm,
     listenbrainz,
     lrclib,
     music,
     musicbrainz,
     playlist,
+    radiobrowser,
+    shazam,
     theaudiodb,
+    vocadb,
     wikipedia,
 )
 from .config import settings
@@ -40,6 +53,22 @@ Deezer lists are shortened: "readable": false marks unavailable tracks, and the
 deezer_*_info tools give links and images.""",
     "musicbrainz": """\
 MusicBrainz allows one request per second, so its tools can take a few seconds.""",
+    "acousticbrainz": """\
+Audio features analyzed from the recording itself, keyed by its MusicBrainz
+recording ID: danceability, mood, genre, key, BPM... They never change.""",
+    "apple": """\
+Apple Music daily charts per country, from Apple's public RSS feeds.""",
+    "shazam": """\
+Shazam world charts, overall or by genre, and track details, without a key.""",
+    "kworb": """\
+kworb charts: Spotify streams and Apple Music points, per country, daily or weekly.""",
+    "fanarttv": """\
+Community artwork keyed by MusicBrainz IDs: artist logos, backgrounds, thumbs,
+album covers and CD art. Needs FANARTTV_API_KEY.""",
+    "discogs": """\
+Physical media: a release is one pressing, a master is the album whatever its pressing.
+Labels, catalog numbers, tracklist, credits, images, barcode search. Needs
+DISCOGS_TOKEN.""",
 }
 
 TimeRange = Literal[
@@ -649,6 +678,23 @@ async def musicbrainz_lookup_isrc(isrc: str):
     return await musicbrainz.get_recordings_by_isrc(isrc)
 
 
+@tool()
+async def musicbrainz_ratings(
+    entity: Literal["recording", "release-group", "artist", "work", "label"],
+    mbid: str,
+):
+    """Get the community rating of a MusicBrainz entity: average 0-5 and vote count.
+
+    No authentication needed (the inc=ratings lookup is public).
+
+    Args:
+        entity: One of "recording", "release-group" (an album), "artist", "work", "label".
+            Releases have no rating of their own.
+        mbid: MusicBrainz ID (UUID) of the entity.
+    """
+    return await musicbrainz.get_ratings(entity, mbid)
+
+
 # --- Cover Art Archive tools (no auth required) ---
 
 
@@ -841,6 +887,19 @@ async def listenbrainz_similar_artists(artist_mbid: str, limit: int = 10):
         limit: Maximum number of artists (max 100).
     """
     return await listenbrainz.get_similar_artists(artist_mbid, limit)
+
+
+@tool()
+async def listenbrainz_similar_recordings(recording_mbid: str, limit: int = 10):
+    """Get recordings similar to a track, based on shared listening sessions.
+
+    Track-level similarity, unlike listenbrainz_similar_artists.
+
+    Args:
+        recording_mbid: MusicBrainz recording ID (UUID).
+        limit: Maximum number of recordings (max 100).
+    """
+    return await listenbrainz.get_similar_recordings(recording_mbid, limit)
 
 
 @tool()
@@ -1086,6 +1145,50 @@ async def theaudiodb_artist_videos(artist_id: str):
     return await theaudiodb.get_artist_videos(artist_id)
 
 
+# --- AcousticBrainz tools (no auth required) ---
+
+
+@tool()
+async def acousticbrainz_high_level(recording_mbid: str):
+    """Get the high-level audio features of a recording from AcousticBrainz.
+
+    Danceability, mood (happy, sad, aggressive...), genre predictions, voice vs
+    instrumental, timbre, dance style, gender — each with its probability — plus the
+    artist, title, album and length of the analyzed file.
+
+    Args:
+        recording_mbid: MusicBrainz recording ID (UUID).
+    """
+    return await acousticbrainz.get_high_level(recording_mbid)
+
+
+@tool()
+async def acousticbrainz_low_level(recording_mbid: str):
+    """Get the low-level audio features of a recording from AcousticBrainz.
+
+    Rhythm (BPM, beat count, onset rate), tonal (key, chords, tuning) and the
+    scalar descriptors (loudness, dissonance, dynamic complexity...).
+
+    Args:
+        recording_mbid: MusicBrainz recording ID (UUID).
+    """
+    return await acousticbrainz.get_low_level(recording_mbid)
+
+
+@tool()
+async def acousticbrainz_features(recording_mbids: list[str]):
+    """Get compact audio features for several recordings at once, e.g. a playlist's tracks.
+
+    BPM, key, danceability, genre and mood predictions, voice/instrumental, timbre,
+    loudness — in batches of 25 recordings per query. Recordings without AcousticBrainz
+    data are listed in `missing`, and those worth asking again in `unanswered`.
+
+    Args:
+        recording_mbids: MusicBrainz recording IDs (UUIDs), 100 at most.
+    """
+    return await acousticbrainz.get_features(recording_mbids)
+
+
 # --- Wikipedia tools (no auth required) ---
 
 
@@ -1109,6 +1212,308 @@ async def wikipedia_album(release_group_mbid: str, lang: str = "en"):
         lang: Wikipedia language, e.g. "fr". Falls back to English.
     """
     return await wikipedia.get_album_summary(release_group_mbid, lang)
+
+
+# --- Apple Music charts (public RSS feeds, no auth required) ---
+
+
+@tool()
+async def apple_chart_songs(country: str = "US", limit: int = 100):
+    """Get the Apple Music most-played songs chart of a country, today.
+
+    From Apple's public RSS feed: rank, name, artist, Apple Music URL, artwork,
+    release date, genres, advisory rating.
+
+    Args:
+        country: ISO country code, e.g. "US", "FR", "JP".
+        limit: Number of entries (1-100).
+    """
+    return await apple.chart_songs(country, limit)
+
+
+@tool()
+async def apple_chart_albums(country: str = "US", limit: int = 100):
+    """Get the Apple Music most-played albums chart of a country, today.
+
+    Args:
+        country: ISO country code, e.g. "US", "FR", "JP".
+        limit: Number of entries (1-100).
+    """
+    return await apple.chart_albums(country, limit)
+
+
+# --- Shazam (no auth required) ---
+
+
+@tool()
+async def shazam_chart(genre: str | None = None, limit: int = 50):
+    """Get the Shazam world chart, overall or for one genre.
+
+    Entries carry rank, artist and title only; use shazam_track for full details.
+
+    Args:
+        genre: Genre slug, e.g. "pop", "hip-hop-rap", "k-pop". Worldwide when omitted.
+        limit: Maximum number of entries (1-200).
+    """
+    return await shazam.get_chart(genre, limit)
+
+
+@tool()
+async def shazam_track(track_id: int, country: str = "US"):
+    """Get Shazam track details by Shazam track id (the number in shazam.com/track/...).
+
+    Title, artist, ISRC, Apple Music album id, genres, cover, and links to Spotify,
+    Deezer, Apple Music or YouTube when Shazam has them.
+
+    Args:
+        track_id: Shazam track ID, e.g. 549952578.
+        country: Country code of the Shazam endpoint, e.g. "US".
+    """
+    return await shazam.get_track(track_id, country)
+
+
+# --- kworb (no auth required) ---
+
+
+@tool()
+async def kworb_spotify_chart(
+    country: str,
+    period: Literal["daily", "weekly", "daily_totals", "weekly_totals"] = "daily",
+    limit: int = 100,
+):
+    """Get the Spotify chart of a country from kworb: ranks with stream counts.
+
+    Args:
+        country: ISO country code, e.g. "fr", "us", "jp".
+        period: "daily" or "weekly" (last day/week), "daily_totals" or "weekly_totals"
+            (cumulative).
+        limit: Maximum number of entries (1-500).
+    """
+    return await kworb.spotify_chart(country, period, limit)
+
+
+@tool()
+async def kworb_apple_chart(country: str | None = None, limit: int = 100):
+    """Get the Apple Music songs chart from kworb: worldwide, or of a country.
+
+    Entries carry ranks and kworb points, not streams.
+
+    Args:
+        country: ISO country code, e.g. "fr". Worldwide when omitted.
+        limit: Maximum number of entries (1-500).
+    """
+    return await kworb.apple_chart(country, limit)
+
+
+# --- Internet Archive (no auth required) ---
+
+
+@tool()
+async def archiveorg_search(query: str, collection: str = "etree", limit: int = 25):
+    """Search archive.org items, the Live Music Archive (etree) by default.
+
+    Concert recordings with setlists, taper and source information. The query is
+    archive.org search syntax, e.g. 'creator:"Grateful Dead" AND date:1977*'.
+
+    Args:
+        query: Search query in archive.org syntax (without the collection part).
+        collection: archive.org collection, "etree" (Live Music Archive) by default.
+        limit: Maximum number of results (1-100).
+    """
+    return await archiveorg.search(query, collection, limit)
+
+
+@tool()
+async def archiveorg_item(identifier: str):
+    """Get the full metadata of one archive.org item, e.g. a concert recording.
+
+    Args:
+        identifier: archive.org item identifier, e.g. "gd1977-05-08.sbd.cantor.sacks.266.shnf".
+    """
+    return await archiveorg.get_item(identifier)
+
+
+# --- AniList (GraphQL, no auth required) ---
+
+
+@tool()
+async def anilist_search(
+    query: str, media_type: Literal["ANIME", "MANGA"] = "ANIME", limit: int = 10
+):
+    """Search AniList for anime or manga: titles, scores, genres, studios.
+
+    Args:
+        query: Search text, e.g. "Naruto".
+        media_type: "ANIME" or "MANGA".
+        limit: Maximum number of results (1-50).
+    """
+    return await anilist.search(query, media_type, limit)
+
+
+@tool()
+async def anilist_media(media_id: int):
+    """Get one AniList anime or manga by id, with staff and relations.
+
+    Args:
+        media_id: AniList media ID, e.g. 20 for NARUTO.
+    """
+    return await anilist.get_media(media_id)
+
+
+# --- VocaDB (no auth required) ---
+
+
+@tool()
+async def vocadb_search_songs(query: str, limit: int = 10):
+    """Search VocaDB (Vocaloid/UTAU database) for songs by title, best rated first.
+
+    Returns type, duration, rating, favorites and PV links (YouTube, NicoNico...).
+
+    Args:
+        query: Song title or a part of it, e.g. "Senbonzakura" or "千本桜".
+        limit: Maximum number of results (1-50).
+    """
+    return await vocadb.search_songs(query, limit)
+
+
+@tool()
+async def vocadb_search_artists(query: str, limit: int = 10):
+    """Search VocaDB artists (producers, singers, circles) by name.
+
+    Args:
+        query: Artist name, e.g. "DECO*27".
+        limit: Maximum number of results (1-50).
+    """
+    return await vocadb.search_artists(query, limit)
+
+
+# --- IMSLP (no auth required) ---
+
+
+@tool()
+async def imslp_search(
+    query: str, kind: Literal["work", "composer"] = "work", limit: int = 10
+):
+    """Search IMSLP (public-domain sheet music library) for works or composers.
+
+    Args:
+        query: Free text, e.g. "Chopin Nocturne".
+        kind: "work" for pages with scores, "composer" for pages listing the works of one.
+        limit: Maximum number of results (1-50).
+    """
+    return await imslp.search(query, kind, limit)
+
+
+# --- Radio Browser (no auth required) ---
+
+
+@tool()
+async def radiobrowser_search_stations(
+    name: str | None = None,
+    tag: str | None = None,
+    country_code: str | None = None,
+    limit: int = 25,
+):
+    """Search internet radio stations (radio-browser.info) by name, tag or country.
+
+    Most voted first. Returns stream URL, homepage, tags, codec, votes.
+
+    Args:
+        name: Station name fragment, e.g. "fip".
+        tag: Tag, e.g. "jazz", "anime", "lofi".
+        country_code: ISO country code, e.g. "FR".
+        limit: Maximum number of stations (1-100).
+    """
+    return await radiobrowser.search_stations(name, tag, country_code, limit)
+
+
+# --- Fanart.tv tools (only exposed with a free personal API key) ---
+
+
+@tool()
+async def fanarttv_artist(artist_mbid: str):
+    """Get all Fanart.tv artwork of an artist by MusicBrainz artist ID.
+
+    Thumbs, backgrounds, HD and standard logos, clearart, banner — each image with
+    its URL, language and likes.
+
+    Args:
+        artist_mbid: MusicBrainz artist ID (UUID).
+    """
+    return await fanarttv.get_artist(artist_mbid)
+
+
+@tool()
+async def fanarttv_album(release_group_mbid: str):
+    """Get Fanart.tv covers and CD art of an album (all editions), by release group MBID.
+
+    Args:
+        release_group_mbid: MusicBrainz release group ID (UUID).
+    """
+    return await fanarttv.get_album(release_group_mbid)
+
+
+# --- Discogs tools (only exposed with a free personal access token) ---
+
+
+@tool()
+async def discogs_search(
+    query: str | None = None,
+    barcode: str | None = None,
+    type: Literal["release", "master", "artist", "label"] = "release",
+    limit: int = 25,
+):
+    """Search the Discogs database by text, or by barcode (UPC/EAN).
+
+    Results carry id, title, year, country, first label, catalog number, formats, genres,
+    styles, master id and cover URLs. Each type has its own ids: use discogs_release,
+    discogs_master or discogs_artist according to the type of the result.
+
+    Args:
+        query: Search text, e.g. "Daft Punk Discovery". Required without barcode.
+        barcode: UPC/EAN barcode to look up. Required without query.
+        type: "release" (a pressing), "master" (an album), "artist" or "label".
+        limit: Maximum number of results (1-100).
+    """
+    return await discogs.search(query, barcode, type, limit)
+
+
+@tool()
+async def discogs_release(release_id: int):
+    """Get one Discogs release (a single pressing of an album).
+
+    Labels with their catalog numbers, country, formats, tracklist with the artists and
+    credits of each track, credits of the album by role, front cover and a few other
+    images, barcode and master id. Complements musicbrainz_release_info with the physical
+    editions.
+
+    Args:
+        release_id: Discogs release ID, not a master ID.
+    """
+    return await discogs.get_release(release_id)
+
+
+@tool()
+async def discogs_master(master_id: int):
+    """Get a Discogs master: an album, whatever its pressing.
+
+    Year of the first pressing, genres, styles, tracklist, front cover, and the id of the
+    main release, for discogs_release.
+
+    Args:
+        master_id: Discogs master ID, e.g. the master_id of a release.
+    """
+    return await discogs.get_master(master_id)
+
+
+@tool()
+async def discogs_artist(artist_id: int):
+    """Get a Discogs artist: profile, images, members, aliases, external URLs.
+
+    Args:
+        artist_id: Discogs artist ID.
+    """
+    return await discogs.get_artist(artist_id)
 
 
 # --- Cache management tools ---

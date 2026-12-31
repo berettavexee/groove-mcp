@@ -1,0 +1,310 @@
+{
+ "pagination": {
+  "page": 1,
+  "pages": 58,
+  "per_page": 3,
+  "items": 174,
+  "urls": {
+   "last": "https://api.discogs.com/database/search?q=Daft+Punk+Discovery&type=release&per_page=3&page=58",
+   "next": "https://api.discogs.com/database/search?q=Daft+Punk+Discovery&type=release&per_page=3&page=2"
+  }
+ },
+ "results": [
+  {
+   "country": "Europe",
+   "year": "2001",
+   "format": [
+    "Vinyl",
+    "LP",
+    "Album",
+    "Stereo"
+   ],
+   "label": [
+    "Virgin",
+    "Virgin",
+    "Virgin",
+    "Zomba Music",
+    "Delabel Editions",
+    "Daft Music",
+    "TTufftoney Music",
+    "2P'sW Music",
+    "Mycenae Music Publishing Co.",
+    "Sneakarican Music",
+    "Edwin Birdsong Music",
+    "WB Music",
+    "Third World Publishing",
+    "Chesyl Publishing",
+    "Kamakazi Music Corp.",
+    "SwaneeBravo! Music",
+    "Careers-BMG Music Publishing",
+    "Daft Life",
+    "Daft Life Ltd.",
+    "Daft Life Ltd.",
+    "Virgin Records Ltd.",
+    "The Exchange",
+    "MPO"
+   ],
+   "type": "release",
+   "genre": [
+    "Electronic"
+   ],
+   "style": [
+    "Disco",
+    "House",
+    "Electro",
+    "French House"
+   ],
+   "id": 2879,
+   "barcode": [
+    "7 24384 96061 2",
+    "724384960612",
+    "LC 03098",
+    "bel BIEM",
+    "ASCAP",
+    "BMI",
+    "PM213",
+    "MPO 07243-8496071-1 A2 NiLZ - THE EXCHANGE",
+    "MPO 07243-8496071-1 B2 NiLZ - THE EXCHANGE",
+    "MPO 07243-8496081-0 A2 NiLZ - THE EXCHANGE",
+    "MPO 07243-8496081-0 B2 NiLZ - THE EXCHANGE"
+   ],
+   "master_id": 26647,
+   "master_url": "https://api.discogs.com/masters/26647",
+   "uri": "/release/2879-Daft-Punk-Discovery",
+   "catno": "V2940",
+   "title": "Daft Punk - Discovery",
+   "thumb": "https://i.discogs.com/3Gs9bPb5T646LLQn9sctMmU-As0xbcx8VMCblKfgjvk/rs:fit/g:sm/q:40/h:150/w:150/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTI4Nzkt/MTc4ODc5NTYwNS0y/OTc4LmpwZWc.jpeg",
+   "cover_image": "https://i.discogs.com/RsXfd7bN5NgcB-kUPIRoYdZ6uOjN_yybd1-qospDq-c/rs:fit/g:sm/q:90/h:600/w:600/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTI4Nzkt/MTc4ODc5NTYwNS0y/OTc4LmpwZWc.jpeg",
+   "resource_url": "https://api.discogs.com/releases/2879",
+   "community": {
+    "want": 23125,
+    "have": 29590
+   },
+   "format_quantity": 2,
+   "formats": [
+    {
+     "name": "Vinyl",
+     "qty": "2",
+     "descriptions": [
+      "LP",
+      "Album",
+      "Stereo"
+     ]
+    }
+   ],
+   "user_data": {
+    "in_wantlist": false,
+    "in_collection": false
+   }
+  },
+  {
+   "country": "USA & Europe",
+   "year": "2021",
+   "format": [
+    "Vinyl",
+    "LP",
+    "Album",
+    "Reissue"
+   ],
+   "label": [
+    "ADA",
+    "Daft Life Ltd.",
+    "Daft Life Ltd.",
+    "Warner Music France",
+    "ADA France",
+    "Concord Music Publishing",
+    "Delabel Editions",
+    "Daft Music",
+    "TTufftoney Music",
+    "2P'sW Music",
+    "Mycenae Music Publishing Co.",
+    "Sneakarican Music",
+    "Edwin Birdsong Music",
+    "WB Music",
+    "Third World Publishing",
+    "Chesyl Publishing",
+    "Kamakazi Music Corp.",
+    "SwaneeBravo! Music",
+    "Careers-BMG Music Publishing",
+    "Daft Life",
+    "Translab",
+    "MPO"
+   ],
+   "type": "release",
+   "genre": [
+    "Electronic"
+   ],
+   "style": [
+    "Disco",
+    "House",
+    "Electro",
+    "French House"
+   ],
+   "id": 21357955,
+   "barcode": [
+    "0 190296 617164",
+    "190296617164",
+    "BMI",
+    "ASCAP",
+    "0724384960612 A4 MPZ-TR [MPO logo] 21248445",
+    "0724384960612 B5 MPZ-TR [MPO logo] 22250563",
+    "0724384960612 C5 MPZ-TR [MPO logo] 21248540",
+    "0724384960612 D5 MPZ-TR [MPO logo] 21248541",
+    "0724384960612 A4 MPZ-TR",
+    "0724384960612 B5 MPZ-TR [MPO logo] 21242759",
+    "0724384960612 C5 MPZ-TR [MPO logo] 21240437",
+    "0724384960612 D5 MPZ-TR",
+    "0724384960612 A4 MPZ-TR [MPO logo] 22250565",
+    "0724384960612 B5 MPZ-TR [MPO logo] 22250563",
+    "0724384960612 C5 MPZ-TR [MPO logo] 21248408",
+    "0724384960612 D5 MPZ-TR [MPO logo] 21248406",
+    "0724384960612 A4 MPZ-TR [MPO logo]® 21242678",
+    "0724384960612 B3̶5 MPZ-TR [MPO logo]® 21242677",
+    "0724384960612 C3̶5 MPZ-TR [MPO logo]® 21239853",
+    "0724384960612 D3̶5 MPZ-TR [MPO logo]® 21239854",
+    "07243849606A2 A4 MPZ-TR",
+    "07243849606A2 B5 MPZ-TR [MPO logo] 21243201",
+    "07243849606A2 C5 MPZ-TR [MPO logo] 21240437 ",
+    "07243849606A2 D5 MPZ-TR [MPO logo] 21242949",
+    "0724384960612 A4 MPZ-TR [MPO logo]® 21239851",
+    "0724384960612 B3̶5 MPZ-TR [MPO logo]® 21240574",
+    "0724384960612 C3̶5 MPZ-TR [MPO logo]® 21240152",
+    "0724384960612 D3̶5 MPZ-TR [MPO logo]® 21226054",
+    "07243849606A2 A4 MPZ-TR",
+    "0724384960612 D3̶5 MPZ-TR [MPO logo]® 21247689",
+    "07243849606A2 D3̶5 MPZ-TR [MPO logo]® 22 250609",
+    "07243849606A2 D3̶5 MPZ-TR [MPO logo]® 22 250231",
+    "0724384960612 A4 MPZ-TR [MPO logo]®21 247638",
+    "0724384960612 B3̶5 MPZ-TR [MPO logo]®21 247378",
+    "0724384960612 C3̶5 MPZ-TR [MPO logo]®21 248588",
+    "0724384960612 D3̶5 MPZ-TR [MPO logo]®21 248722",
+    "0724384960612 A4 MPZ-TR [MPO logo]®21 240032",
+    "0724384960612 B3̶ 5 MPZ-TR [MPO logo]®21 241191",
+    "0724384960612 C3̶ 5 MPZ-TR [MPO logo]®21 240090",
+    "0724384960612 D3̶ 5 MPZ-TR [MPO logo]®21 242980"
+   ],
+   "master_id": 26647,
+   "master_url": "https://api.discogs.com/masters/26647",
+   "uri": "/release/21357955-Daft-Punk-Discovery",
+   "catno": "0190296617164",
+   "title": "Daft Punk - Discovery",
+   "thumb": "https://i.discogs.com/PpqYW4lq91H2OpF-zGKrA_8o_jyRidibChYeerTDaYg/rs:fit/g:sm/q:40/h:150/w:150/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTIxMzU3/OTU1LTE2NDYwOTU1/NDYtOTc5NS5qcGVn.jpeg",
+   "cover_image": "https://i.discogs.com/HE2HTU2AEbHjBoLJvNfmCWIRh28VnXgom1dKJ8pyQA4/rs:fit/g:sm/q:90/h:600/w:600/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTIxMzU3/OTU1LTE2NDYwOTU1/NDYtOTc5NS5qcGVn.jpeg",
+   "resource_url": "https://api.discogs.com/releases/21357955",
+   "community": {
+    "want": 4383,
+    "have": 19854
+   },
+   "format_quantity": 2,
+   "formats": [
+    {
+     "name": "Vinyl",
+     "qty": "2",
+     "text": "Gatefold",
+     "descriptions": [
+      "LP",
+      "Album",
+      "Reissue"
+     ]
+    }
+   ],
+   "user_data": {
+    "in_wantlist": false,
+    "in_collection": false
+   }
+  },
+  {
+   "country": "Europe",
+   "year": "2023",
+   "format": [
+    "Vinyl",
+    "LP",
+    "Album",
+    "Reissue",
+    "Stereo"
+   ],
+   "label": [
+    "ADA",
+    "Daft Life Ltd.",
+    "Daft Life Ltd.",
+    "Warner Music France",
+    "ADA France",
+    "Concord Music Publishing",
+    "Delabel Editions",
+    "Daft Music",
+    "TTufftoney Music",
+    "Mycenae Music Publishing Co.",
+    "Sneakarican Music",
+    "Edwin Birdsong Music",
+    "Third World Publishing",
+    "Chesyl Publishing",
+    "Kamakazi Music Corp.",
+    "SwaneeBravo! Music",
+    "Daft Life",
+    "Optimal Media GmbH"
+   ],
+   "type": "release",
+   "genre": [
+    "Electronic"
+   ],
+   "style": [
+    "Disco",
+    "House",
+    "Electro",
+    "French House"
+   ],
+   "id": 29277010,
+   "barcode": [
+    "0 190296 617164",
+    "0190296617164",
+    "GEMA BIEM",
+    "0190296617164 A MPZTR BN02324-01 A1 v^",
+    "0190296617164 B MPZTR BN02324-01 B1 v^",
+    "0190296617164 C MPZTR BN02324-02 C1",
+    "0190296617164 D MPZTR BN02324-02 D1",
+    "0190296617164 A MPZ-TR BN02324-01 A1 Δ+S",
+    "0190296617164 B MPZ-TR BN02324-01 B1 IV1",
+    "0190296617164 C MPZ-TR BN02324-02 C1 3+T",
+    "0190296617164 D MPZ-TR +TΛ BN02324-02 D1",
+    "0190296617164 A MPZ-TR BN02324-01 A1 2X+",
+    "0190296617164 B MPZ-TR BN02324-01 B1 T=2",
+    "0190296617164 C MPZ-TR BN02324-02 C1 2IX",
+    "0190296617164 D MPZ-TR BN02324-02 D1 TΛE",
+    "0190296617164 A MPZTR BN02324-01 A1 11Ɛ",
+    "0190296617164 B MPZTR BN02324-01 B1 ∧TΦ",
+    "0190296617164 C MPZTR BN02324-02 C1 =ΔƐ",
+    "0190296617164 D MPZTR BN02324-02 D∧ =1Ɛ"
+   ],
+   "master_id": 26647,
+   "master_url": "https://api.discogs.com/masters/26647",
+   "uri": "/release/29277010-Daft-Punk-Discovery",
+   "catno": "0190296617164",
+   "title": "Daft Punk - Discovery",
+   "thumb": "https://i.discogs.com/T4dY1WwiOXRp2fShMroJ9A8bxLcyrwa53z1qUTrywb4/rs:fit/g:sm/q:40/h:150/w:150/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTI5Mjc3/MDEwLTE3OTQ0ODAz/MzAtMTE3NS5qcGVn.jpeg",
+   "cover_image": "https://i.discogs.com/v1VW0CSdWfF1OMU_Vc5t1pEn5h-s59Oqu8oUSfXdax8/rs:fit/g:sm/q:90/h:594/w:600/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTI5Mjc3/MDEwLTE3OTQ0ODAz/MzAtMTE3NS5qcGVn.jpeg",
+   "resource_url": "https://api.discogs.com/releases/29277010",
+   "community": {
+    "want": 3048,
+    "have": 19931
+   },
+   "format_quantity": 2,
+   "formats": [
+    {
+     "name": "Vinyl",
+     "qty": "2",
+     "text": "Gatefold",
+     "descriptions": [
+      "LP",
+      "Album",
+      "Reissue",
+      "Stereo"
+     ]
+    }
+   ],
+   "user_data": {
+    "in_wantlist": false,
+    "in_collection": false
+   }
+  }
+ ]
+}

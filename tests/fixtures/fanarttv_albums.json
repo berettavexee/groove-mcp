@@ -1,0 +1,70 @@
+{
+ "albums": {
+  "48117b90-a16e-34ca-a514-19c702df1158": {
+   "albumcover": [
+    {
+     "copyright": "Virgin",
+     "id": "441492",
+     "likes": "2",
+     "url": "https://assets.fanart.tv/fanart/discovery-67e9232f4653c.jpg"
+    },
+    {
+     "copyright": "Virgin",
+     "id": "349787",
+     "likes": "1",
+     "url": "https://assets.fanart.tv/fanart/discovery-610b367fd979b.jpg"
+    },
+    {
+     "copyright": "Virgin",
+     "id": "349788",
+     "likes": "0",
+     "url": "https://assets.fanart.tv/fanart/discovery-610b3697ab8db.jpg"
+    }
+   ],
+   "cdart": [
+    {
+     "copyright": "Unknown",
+     "disc": "1",
+     "id": "197955",
+     "likes": "3",
+     "size": "1000",
+     "url": "https://assets.fanart.tv/fanart/discovery-576eac7017343.png"
+    },
+    {
+     "copyright": "Unknown",
+     "disc": "2",
+     "id": "197956",
+     "likes": "3",
+     "size": "1000",
+     "url": "https://assets.fanart.tv/fanart/discovery-576eac7d0b9f4.png"
+    },
+    {
+     "copyright": "Unknown",
+     "disc": "3",
+     "id": "197957",
+     "likes": "3",
+     "size": "1000",
+     "url": "https://assets.fanart.tv/fanart/discovery-576eac8fe278e.png"
+    },
+    {
+     "copyright": "Unknown",
+     "disc": "4",
+     "id": "197958",
+     "likes": "3",
+     "size": "1000",
+     "url": "https://assets.fanart.tv/fanart/discovery-576eaca061224.png"
+    },
+    {
+     "copyright": "Unknown",
+     "disc": "1",
+     "id": "197787",
+     "likes": "2",
+     "size": "1000",
+     "url": "https://assets.fanart.tv/fanart/discovery-576acd796e748.png"
+    }
+   ]
+  }
+ },
+ "mbid_id": "056e4f3e-d505-4dad-8ec1-d04f521cbb56",
+ "name": "Daft Punk"
+}

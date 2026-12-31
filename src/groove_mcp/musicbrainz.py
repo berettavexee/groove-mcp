@@ -591,6 +591,25 @@ async def search_artists_by_genre(
     return [ArtistProfile(**_profile(a)) for a in data.get("artists") or []]
 
 
+# Releases have no rating: users rate the album, which is the release group.
+RATING_ENTITIES = frozenset({"recording", "release-group", "artist", "work", "label"})
+
+
+async def get_ratings(entity: str, mbid: str) -> dict:
+    """Community rating of a MusicBrainz entity (inc=ratings needs no auth)."""
+    entity = entity.strip().lower()
+    if entity not in RATING_ENTITIES:
+        raise ValueError(f"entity must be one of: {', '.join(sorted(RATING_ENTITIES))}")
+    data = await _lookup(entity, mbid, ("ratings",))
+    rating = data.get("rating") or {}
+    return {
+        "entity": entity,
+        "mbid": check_mbid(mbid),
+        "rating": rating.get("value"),
+        "votes": rating.get("votes-count"),
+    }
+
+
 async def get_recording(
     mbid: str, inc: list[str] | tuple[str, ...] = RECORDING_INC
 ) -> MusicBrainzRecording:

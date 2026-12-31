@@ -37,8 +37,11 @@ from .errors import GrooveError
 
 logger = logging.getLogger(__name__)
 
+# Lifetime of what never changes, such as the ISRC of a track.
+FOREVER = math.inf
+
 # Default TTLs in seconds, per service (used when no release date is available)
-DEFAULT_TTLS: dict[str, int] = {
+DEFAULT_TTLS: dict[str, float] = {
     "deezer": 86400,  # 24 hours (ranks and availability change slowly)
     "lastfm": 3600,  # 1 hour (dynamic stats)
     "listenbrainz": 3600,  # 1 hour (dynamic stats)
@@ -50,10 +53,18 @@ DEFAULT_TTLS: dict[str, int] = {
     "lrclib": 2592000,  # 30 days (lyrics rarely change)
     "theaudiodb": 86400,  # 24 hours
     "wikipedia": 604800,  # 7 days
+    "acousticbrainz": FOREVER,  # the audio of a recording is analyzed only once
+    "apple": 3600,  # 1 hour (daily charts)
+    "shazam": 3600,  # 1 hour (weekly charts)
+    "kworb": 3600,  # 1 hour (daily charts)
+    "archiveorg": 86400,  # 24 hours
+    "anilist": 86400,  # 24 hours
+    "vocadb": 86400,  # 24 hours
+    "imslp": 604800,  # 7 days (stable wiki)
+    "radiobrowser": 86400,  # 24 hours
+    "fanarttv": 604800,  # 7 days (stable artwork)
+    "discogs": 604800,  # 7 days (stable catalog)
 }
-
-# Lifetime of what never changes, such as the ISRC of a track.
-FOREVER = math.inf
 
 # How long expired entries stay available as a fallback.
 STALE_RETENTION = 90 * 86400
@@ -72,7 +83,7 @@ ADAPTIVE_TTL_TIERS: list[tuple[int, int]] = [
 ]
 
 
-def compute_adaptive_ttl(release_date: str | None, default_ttl: int) -> int:
+def compute_adaptive_ttl(release_date: str | None, default_ttl: float) -> float:
     """Compute TTL based on content age from release date.
 
     Args:

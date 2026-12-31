@@ -106,6 +106,8 @@ def api(monkeypatch, tmp_path) -> FakeApi:
         "listenbrainz_token": "",
         "genius_access_token": "",
         "theaudiodb_api_key": "",
+        "fanarttv_api_key": "",
+        "discogs_token": "",
         "groove_services": "",
         "deezer_raw_output": False,
         "http_user_agent": "",

@@ -123,6 +123,21 @@ class ListenBrainzSimilarArtist(ListenBrainzBase):
     score: int | None = None
 
 
+class ListenBrainzSimilarRecording(ListenBrainzBase):
+    recording_mbid: str
+    recording_name: str | None = None
+    artist_name: str | None = Field(None, alias="artist_credit_name")
+    release_name: str | None = None
+    score: int | None = None
+
+
+# Dataset behind the "similar recordings" viewer of listenbrainz.org.
+RECORDING_SIMILARITY_ALGORITHM = (
+    "session_based_days_7500_session_300_contribution_5_threshold_15_limit_50"
+    "_skip_30_top_n_listeners_1000"
+)
+
+
 def _count(limit: int) -> int:
     return max(1, min(limit, MAX_RESULTS))
 
@@ -271,6 +286,21 @@ async def get_similar_artists(
     )
     others = [a for a in data or [] if a.get("artist_mbid") != mbid]
     return [ListenBrainzSimilarArtist(**a) for a in others[: _count(limit)]]
+
+
+async def get_similar_recordings(
+    recording_mbid: str, limit: int = 10
+) -> list[ListenBrainzSimilarRecording]:
+    """Get recordings often played in the same sessions as the given one (track-level)."""
+    mbid = check_mbid(recording_mbid)
+    data = await _labs.get(
+        "/similar-recordings/json",
+        {"recording_mbids": mbid, "algorithm": RECORDING_SIMILARITY_ALGORITHM},
+        transform=lambda items: (items or [])[:MAX_RESULTS],
+        ttl=MONTH,
+    )
+    others = [r for r in data or [] if r.get("recording_mbid") != mbid]
+    return [ListenBrainzSimilarRecording(**r) for r in others[: _count(limit)]]
 
 
 async def get_listeners(artist_mbids: Iterable[str]) -> dict[str, int]:
