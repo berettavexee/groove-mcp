@@ -10,12 +10,13 @@ Artwork URLs are stable: answers are cached for a week.
 API docs: https://fanarttv.docs.apiary.io/
 """
 
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from .config import settings
-from .errors import ConfigurationError
+from .errors import ConfigurationError, NotFoundError
 from .http import ApiClient
 from .musicbrainz import check_mbid
 
@@ -134,13 +135,20 @@ def _trim_albums(data: Any, release_group_mbid: str) -> dict:
     }
 
 
+async def _get(path: str, transform: Callable[[Any], dict], unknown: str) -> dict:
+    def check(data: Any) -> None:
+        """Without any artwork, the answer is an empty document, with HTTP 200."""
+        if not data:
+            raise NotFoundError(unknown)
+
+    return await _api.get(path, check=check, transform=transform, not_found=unknown)
+
+
 async def get_artist(artist_mbid: str) -> FanartArtistArt:
     """All artwork of an artist by MusicBrainz artist ID."""
     mbid = check_mbid(artist_mbid)
-    data = await _api.get(
-        f"/music/{mbid}",
-        transform=_trim_artist,
-        not_found=f"No Fanart.tv artwork for artist {mbid}",
+    data = await _get(
+        f"/music/{mbid}", _trim_artist, f"No Fanart.tv artwork for artist {mbid}"
     )
     return FanartArtistArt(**data)
 
@@ -148,9 +156,9 @@ async def get_artist(artist_mbid: str) -> FanartArtistArt:
 async def get_album(release_group_mbid: str) -> FanartAlbumArt:
     """Covers and CD art of a release group (an album, all editions), by its MBID."""
     mbid = check_mbid(release_group_mbid)
-    data = await _api.get(
+    data = await _get(
         f"/music/albums/{mbid}",
-        transform=lambda d: _trim_albums(d, mbid),
-        not_found=f"No Fanart.tv artwork for release group {mbid}",
+        lambda d: _trim_albums(d, mbid),
+        f"No Fanart.tv artwork for release group {mbid}",
     )
     return FanartAlbumArt(**data)

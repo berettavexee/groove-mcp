@@ -2,9 +2,9 @@
 
 import pytest
 
-from groove_mcp import fanarttv
+from groove_mcp import cache, fanarttv
 from groove_mcp.config import settings
-from groove_mcp.errors import ConfigurationError
+from groove_mcp.errors import ConfigurationError, NotFoundError
 
 from .conftest import load
 
@@ -48,6 +48,20 @@ async def test_albums(key, api):
     covers = art.releases[RELEASE_GROUP]["albumcover"]
     assert covers[0].url.startswith("https://assets.fanart.tv/")
     assert art.releases[RELEASE_GROUP]["cdart"]
+
+
+@pytest.mark.parametrize(
+    ("path", "get"),
+    [("music", fanarttv.get_artist), ("music/albums", fanarttv.get_album)],
+)
+async def test_no_artwork_is_not_found_and_not_cached(key, api, path, get):
+    """The real API answers with an empty document, and HTTP 200."""
+    api.add(f"{API}/{path}/{ARTIST}", {})
+
+    with pytest.raises(NotFoundError, match="No Fanart.tv artwork"):
+        await get(ARTIST)
+
+    assert cache.get_cache().stats()["total_entries"] == 0
 
 
 async def test_without_a_key_the_module_refuses(api):
