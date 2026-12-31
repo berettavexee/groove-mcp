@@ -57,6 +57,7 @@ T = TypeVar("T")
 MIN_SCORE = 0.6
 CANDIDATES = 15
 TRACK_CANDIDATES = 30  # some hits have dozens of versions
+TOP_TRACKS = 50  # of an artist, when the search only finds another version of a song
 # "Bob Marley" has a page with 500 times fewer fans than "Bob Marley & The Wailers".
 BAND_FANS = 100
 NOTABLE_FANS = 100  # a homonym with fewer fans than this ratio is not worth a word
@@ -217,6 +218,13 @@ async def search_deezer_track(title: str, artist: str | None) -> dict:
             break  # else, the next search may know the original
     if found is None:
         raise NotFoundError("No matching Deezer track", _suggest(tracks, title, artist))
+    if artist and is_other_version(found, title):
+        # The search does not know every track: the original may still be a popular one.
+        try:
+            top = await deezer.get_artist_top_data(found["artist"]["id"], TOP_TRACKS)
+        except GrooveError:
+            return found
+        found = _choose_track([*tracks, *top["data"]], title, artist) or found
     return found
 
 

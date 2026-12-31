@@ -1231,6 +1231,7 @@ async def test_a_narrow_choice_is_reported(style):
 async def test_the_version_of_a_named_song(api, asked, found, expected):
     tracks = [track(1, i, title) for i, title in enumerate(found)]
     api.add(f"{DEEZER}/search/track", sample(*tracks))
+    api.add(f"{DEEZER}/artist/1/top", {"data": []})
 
     result = await playlist.build(tracks=[f"Alpha - {asked}"], save=False)
 
@@ -1278,7 +1279,31 @@ async def test_the_original_is_searched_further_than_a_remix(api):
     assert result["tracks"] == ["Alpha - Hit (4:00)"]
 
 
+async def test_the_original_is_a_popular_track_that_the_search_ignores(api):
+    """Deezer only finds the other version of some recent songs."""
+    api.add(f"{DEEZER}/search/track", sample(track(1, 1, "Hit (Live)")))
+    popular = [track(1, 3, "Other Song"), track(1, 2, "Hit")]
+    api.add(f"{DEEZER}/artist/1/top", {"data": popular})
+
+    result = await playlist.build(tracks=["Alpha - Hit"], save=False)
+    live = await playlist.build(tracks=["Alpha - Hit (Live)"], save=False)
+
+    assert result["tracks"] == ["Alpha - Hit (4:00)"]
+    assert "notes" not in result
+    assert live["tracks"] == ["Alpha - Hit (Live) (4:00)"]
+
+
+async def test_another_version_is_kept_when_deezer_is_busy(api):
+    api.add(f"{DEEZER}/search/track", sample(track(1, 1, "Hit (Live)")))
+    api.add(f"{DEEZER}/artist/1/top", status=503)
+
+    result = await playlist.build(tracks=["Alpha - Hit"], save=False)
+
+    assert result["tracks"] == ["Alpha - Hit (Live) (4:00)"]
+
+
 async def test_another_version_is_reported(api):
+    api.add(f"{DEEZER}/artist/1/top", {"data": []})
     api.add(f"{DEEZER}/search/track", sample(
         track(1, 1, "Hit (Someone Remix)"), track(1, 2, "Anthem (Live)"),
     ))  # fmt: skip

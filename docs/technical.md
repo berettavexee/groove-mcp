@@ -51,7 +51,8 @@ result. It works in five ways, which can be combined:
   unless you name another one: "Fragma - Toca's Miracle (2008 Inpetto Radio Mix)".
   A very long version gives way to a much shorter one that has the very same title,
   and a censored version to the original one, even when it is less popular.
-  When there is only a remix, a live version or an excerpt, `notes` says so. Songs of an
+  When the search only finds a remix, a live version or an excerpt, the original is looked
+  for among the popular tracks of the artist. Without it, `notes` says so. Songs of an
   artist are also searched under the name of a band, e.g. "Bob Marley & The Wailers".
 - **By albums** (`albums`), such as the best ones of a year, 100 at most: the tool takes the
   most popular tracks of each, 2 by default (`tracks_per_album`). It prefers the original
