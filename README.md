@@ -145,6 +145,7 @@ The assistant calls `music_playlist_build`, which answers:
 Other things to try:
 
 - *The same playlist, with a link to import it into Deezer.*
+- *The top 20 in Japan today, with a link to import it into Deezer.*
 - *A two-hour playlist of Eurodance hits released between 1992 and 1998.*
 - *Here are my favorite albums of the year: make a playlist with two songs of each.*
 - *Who produced "Bitter Sweet Symphony", and which orchestra plays on it?*
@@ -170,7 +171,10 @@ Playlists can be made in five ways, which can be combined:
   original edition.
 - **By artists**: their popular tracks, and those of similar artists if you want.
 - **By style**, e.g. "thrash metal" or "city pop": what people put in their public playlists.
-- **By charts**, e.g. the top 20 of the day in France: Spotify, Apple Music and Shazam in one.
+- **By charts**, e.g. the top 20 of the day in France, in Japan or in the world: Spotify and
+  Apple Music in one, plus Shazam for the world. You get the number of songs you ask for:
+  those that Deezer does not have are replaced by the next ones. Japanese and Korean songs
+  are found by their Latin titles.
 
 Whatever the way, a censored version is never chosen when Deezer has the original one.
 
@@ -266,6 +270,11 @@ Start with `GROOVE_SERVICES=music`, and add groups when you miss something, e.g.
   settings, cache, development
 - [Findings](finding.md): what was measured, what was changed because of it, and what was
   tried without success
+
+## Support the open data
+
+groove-mcp relies on the open data of [MetaBrainz](https://metabrainz.org), a non-profit. If
+you find it useful, consider [supporting them](https://metabrainz.org/donate).
 
 ## License
 
