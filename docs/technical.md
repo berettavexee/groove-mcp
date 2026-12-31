@@ -84,9 +84,9 @@ the artists that ListenBrainz hardly knows, or when these services are down.
   forward. If a service is down, the others are enough, and `notes` names those used.
   Songs keep the order of the charts, without the Christmas songs. `chart_tracks` asks for
   an exact number of them, e.g. 20 for a top 20: the next ones replace those that Deezer
-  does not have, which `notes` lists with their ranks. They then come after the albums.
-  Otherwise they fill the duration, or half of it with artists or a style. No key is
-  needed, and MusicBrainz is only asked with a period.
+  does not have in this country, which `notes` lists with their ranks. They then come
+  after the albums. Otherwise they fill the duration, or half of it with artists or a
+  style. No key is needed, and MusicBrainz is only asked with a period.
 
 With a `duration_minutes`, a list of songs or albums that is too long is shortened: the
 songs out of the period go first, then the last ones, and `left_out` lists them. Without

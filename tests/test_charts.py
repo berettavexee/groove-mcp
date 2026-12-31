@@ -180,6 +180,24 @@ async def test_an_exact_number_of_songs(hits):
     assert "Not enough tracks: add artists" not in result["notes"]
 
 
+async def test_a_song_that_is_not_sold_here_is_replaced(api):
+    api.add(SPOTIFY_FR, content=spotify("A2O - Neon", "Alpha - Hit", "Beta - Tube"))
+    api.add(APPLE, apple("A2O - Neon"))
+    songs = [
+        on_deezer(1, "A2O", "Neon", readable=False),
+        on_deezer(2, "Alpha", "Hit"),
+        on_deezer(3, "Beta", "Tube"),
+    ]
+    api.add(f"{DEEZER}/search/track", {"data": songs, "total": 3})
+
+    result = await playlist.build(chart="fr", chart_tracks=2, save=False)
+
+    assert names(result) == ["Alpha - Hit", "Beta - Tube"]
+    assert result["notes"][1:] == [
+        "Songs of the charts not found on Deezer: 1. A2O - Neon (not available here)"
+    ]
+
+
 async def test_no_more_songs_than_asked(hits):
     result = await playlist.build(chart="fr", chart_tracks=1)
 

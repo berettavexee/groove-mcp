@@ -727,10 +727,14 @@ async def _chart_tracks(
             *(_find_hit(h) for _, h in batch), return_exceptions=True
         )
         for (rank, hit), answer in zip(batch, answers, strict=True):
-            if isinstance(answer, NotFoundError):
-                absent.append(f"{rank}. {hit.names[-1]} - {hit.title}")
-            elif isinstance(answer, GrooveError):
+            if isinstance(answer, GrooveError) and answer.retryable:
                 refused.append(answer)
+            elif isinstance(answer, GrooveError):
+                # Some songs are only sold in their country.
+                why = (
+                    "" if isinstance(answer, NotFoundError) else " (not available here)"
+                )
+                absent.append(f"{rank}. {hit.names[-1]} - {hit.title}{why}")
             elif isinstance(answer, BaseException):
                 raise answer
             else:
