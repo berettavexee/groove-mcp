@@ -1,0 +1,219 @@
+"""Tests for the merged charts, and the playlists made from them."""
+
+import pytest
+
+from groove_mcp import charts, playlist
+from groove_mcp.errors import GrooveError, UpstreamUnavailableError
+
+from .conftest import FIXTURES, load
+
+DEEZER = "https://api.deezer.com"
+KWORB = "https://kworb.net"
+APPLE = (
+    "https://rss.marketingtools.apple.com/api/v2/fr/music/most-played/100/songs.json"
+)
+SHAZAM = "https://www.shazam.com/services/charts/csv/top-200/world/"
+SPOTIFY_FR = f"{KWORB}/spotify/country/fr_daily.html"
+
+
+def spotify(*songs):
+    rows = "".join(f"<tr><td>{i}</td><td>{s}</td></tr>" for i, s in enumerate(songs, 1))
+    head = "<tr><th>Pos</th><th>Artist and Title</th></tr>"
+    return f"<table>{head}{rows}</table>".encode()
+
+
+def apple(*songs):
+    names = [s.split(" - ") for s in songs]
+    results = [{"id": "1", "artistName": a, "name": t} for a, t in names]
+    return {"feed": {"title": "Top", "country": "fr", "results": results}}
+
+
+def titles(chart):
+    return [hit.title for hit in chart.hits]
+
+
+async def test_charts_are_merged(api):
+    """Services neither name the same artists, nor write titles in the same way."""
+    api.add(SPOTIFY_FR, content=spotify("Low - Only Here", "Tiakola - Jet Lag"))
+    api.add(APPLE, apple("Ninho - Jefe", "TIAKOLA & Jorja Smith - Jet lag (feat. X)"))
+
+    chart = await charts.get_chart("FR")
+
+    assert titles(chart) == ["Jet Lag", "Only Here", "Jefe"]  # the first is in both
+    assert chart.hits[0].names == ("Tiakola",)
+    assert (chart.sources, chart.failed) == (["Spotify", "Apple Music"], [])
+
+
+async def test_the_top_of_a_single_chart_is_not_lost(api):
+    others = [f"Artist {i} - Song {i}" for i in range(30)]
+    api.add(SPOTIFY_FR, content=spotify("First - Hit", *others))
+    api.add(APPLE, apple(*others))
+
+    chart = await charts.get_chart("fr")
+
+    assert titles(chart).index("Hit") < 12
+
+
+async def test_recorded_charts(api):
+    page = (FIXTURES / "kworb_spotify_fr_daily.html").read_bytes()
+    api.add(SPOTIFY_FR, content=page)
+    api.add(APPLE, load("apple_chart_songs"))
+
+    chart = await charts.get_chart("fr")
+
+    assert chart.failed == []
+    assert len(chart.hits) > 3
+    assert all(hit.title and hit.names[0] for hit in chart.hits)
+
+
+async def test_the_world_has_three_charts(api):
+    api.add(f"{KWORB}/spotify/country/global_daily.html", content=spotify("A - One"))
+    api.add(f"{KWORB}/apple_songs/index.html", content=spotify("B - Two"))
+    api.add(SHAZAM, content=b"Rank,Artist,Title\n1,B,Two\n2,C,Three\n")
+
+    chart = await charts.get_chart("global")
+
+    assert titles(chart) == ["Two", "One", "Three"]
+    assert chart.sources == ["Spotify", "Apple Music", "Shazam"]
+
+
+async def test_a_chart_that_is_down_is_not_fatal(api):
+    api.add(SPOTIFY_FR, status=503)
+    api.add(APPLE, apple("Ninho - Jefe"))
+
+    chart = await charts.get_chart("fr")
+
+    assert titles(chart) == ["Jefe"]
+    assert chart.failed == ["Spotify"]
+
+
+async def test_a_country_without_charts(api):
+    api.add(SPOTIFY_FR, status=404)
+    api.add(APPLE, status=404)
+
+    with pytest.raises(GrooveError, match="No chart for 'fr'"):
+        await charts.get_chart("fr")
+
+
+@pytest.mark.parametrize("place", ["france", "../x", "f", ""])
+async def test_the_country_is_a_code(api, place):
+    with pytest.raises(ValueError, match="country code"):
+        await charts.get_chart(place)
+    api.assert_not_called()
+
+
+async def test_the_united_kingdom_has_two_codes():
+    assert charts.check_place("UK") == charts.check_place("gb") == "gb"
+
+
+# --- Playlists ---
+
+
+def on_deezer(number, artist, title, **extra):
+    return {
+        "id": number,
+        "title": title,
+        "duration": 180,
+        "readable": True,
+        "isrc": f"FRZ0320{number:05}",
+        "artist": {"id": number, "name": artist},
+        "album": {"id": number, "title": "Album"},
+        **extra,
+    }
+
+
+@pytest.fixture
+def hits(api):
+    songs = [
+        "Tiakola - Jet Lag",
+        "Mariah Carey - All I Want for Christmas Is You",
+        "Djadja & Dinaz - Affaires",
+        "Nobody - Unknown Song",
+        "Ninho - Jefe",
+    ]
+    api.add(SPOTIFY_FR, content=spotify(*songs))
+    api.add(APPLE, status=404)
+    found = [
+        on_deezer(1, "Tiakola", "Jet Lag"),
+        on_deezer(2, "Mariah Carey", "All I Want for Christmas Is You"),
+        on_deezer(3, "Djadja & Dinaz", "Affaires"),
+        on_deezer(4, "Ninho", "Jefe"),
+    ]
+    api.add(f"{DEEZER}/search/track", {"data": found})
+    return api
+
+
+async def test_a_playlist_from_the_charts(hits):
+    result = await playlist.build(chart="fr", duration_minutes=10)
+
+    assert [t.split(" (")[0] for t in result["tracks"]] == [
+        "Tiakola - Jet Lag",
+        "Djadja & Dinaz - Affaires",
+        "Ninho - Jefe",
+    ]
+    assert result["name"].startswith("Playlist top FR 20")
+    assert result["notes"][:4] == [
+        "Charts of the day (FR): Spotify",
+        "Charts that did not answer: Apple Music",
+        "Christmas songs left out of the charts: 1",
+        "Songs of the charts not found on Deezer: Nobody - Unknown Song",
+    ]
+    assert "not_found" not in result
+
+
+async def test_a_refusal_of_deezer_is_not_a_missing_song(hits, monkeypatch):
+    find = playlist._find_track
+
+    async def refuse(text):
+        if "Tiakola" in text:
+            raise UpstreamUnavailableError("Quota exceeded")
+        return await find(text)
+
+    monkeypatch.setattr(playlist, "_find_track", refuse)
+
+    result = await playlist.build(chart="fr", duration_minutes=10)
+
+    assert any("did not answer for 1 songs" in note for note in result["notes"])
+    assert not any("Tiakola" in note for note in result["notes"])
+
+
+async def test_excluded_artists_are_not_in_the_charts(hits):
+    result = await playlist.build(chart="fr", exclude=["tiakola"], duration_minutes=10)
+
+    assert not any("Tiakola" in track for track in result["tracks"])
+
+
+async def test_charts_share_the_time_with_artists(hits):
+    star = {"id": 9, "name": "Star", "nb_fan": 10}
+    hits.add(f"{DEEZER}/search/artist", {"data": [star]})
+    own = [on_deezer(90 + i, "Star", f"Song {i}") for i in range(9)]
+    own = [t | {"artist": {"id": 9, "name": "Star"}} for t in own]
+    hits.add(f"{DEEZER}/artist/9/top", {"data": own})
+
+    result = await playlist.build(chart="fr", artists=["Star"], duration_minutes=15)
+
+    names = [t.split(" - ")[0] for t in result["tracks"]]
+    assert len(names) == 5
+    assert names.count("Star") in (2, 3)
+    # The others keep the order of the charts.
+    hits_only = [n for n in names if n != "Star"]
+    assert hits_only == ["Tiakola", "Djadja & Dinaz", "Ninho"][: len(hits_only)]
+
+
+async def test_a_song_of_the_charts_is_not_picked_twice(hits):
+    """It is also one of the popular tracks of the artist asked for."""
+    hits.add(f"{DEEZER}/search/artist", {"data": [{"id": 1, "name": "Tiakola"}]})
+    top = {"data": [on_deezer(1, "Tiakola", "Jet Lag")]}
+    hits.add(f"{DEEZER}/artist/1/top", top)
+
+    result = await playlist.build(chart="fr", artists=["Tiakola"], duration_minutes=30)
+
+    assert sum("Jet Lag" in track for track in result["tracks"]) == 1
+
+
+async def test_charts_that_are_all_down(hits):
+    hits._routes[SPOTIFY_FR].clear()
+    hits.add(SPOTIFY_FR, status=503)
+
+    with pytest.raises(GrooveError, match="No chart for 'fr'"):
+        await playlist.build(chart="fr")

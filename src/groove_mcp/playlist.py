@@ -10,10 +10,11 @@ import re
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Sequence
+from datetime import date
 from pathlib import Path
 from typing import TypeVar
 
-from . import deezer, genius, http, itunes, musicbrainz, soundiiz
+from . import charts, deezer, genius, http, itunes, musicbrainz, soundiiz
 from .cache import cache_only
 from .config import music_dir, settings
 from .errors import GrooveError, NotFoundError
@@ -674,6 +675,51 @@ async def _style_pools(style: str, excluded: set[str]) -> tuple[list[Pool], str]
     ], note
 
 
+async def _find_hit(hit: charts.Hit) -> dict:
+    """A song of a chart on Deezer, by its first artist, or by all of them for a duo."""
+    for name in hit.names[:-1]:
+        try:
+            return await _find_track(f"{name} - {hit.title}")
+        except NotFoundError:
+            pass
+    return await _find_track(f"{hit.names[-1]} - {hit.title}")
+
+
+async def _chart_tracks(
+    place: str, exclude: list[str], count: int
+) -> tuple[list[dict], list[str]]:
+    """First songs of a chart, and what the assistant should know about it."""
+    chart = await charts.get_chart(place)
+    of = "the world" if place == charts.WORLD else place.upper()
+    notes = [f"Charts of the day ({of}): {', '.join(chart.sources)}"]
+    if chart.failed:
+        notes.append(f"Charts that did not answer: {', '.join(chart.failed)}")
+    festive = [h for h in chart.hits if _CHRISTMAS.search(h.title)]
+    if festive:
+        notes.append(f"Christmas songs left out of the charts: {len(festive)}")
+    hits = [
+        h
+        for h in chart.hits
+        if h not in festive
+        and not any(is_same_artist(n, e) for n in h.names for e in exclude)
+    ][:count]
+    answers = await asyncio.gather(*map(_find_hit, hits), return_exceptions=True)
+    tracks = _successes(answers)
+    absent = [
+        f"{hit.names[-1]} - {hit.title}"
+        for hit, answer in zip(hits, answers, strict=True)
+        if isinstance(answer, NotFoundError)
+    ]
+    if absent:
+        notes.append(f"Songs of the charts not found on Deezer: {'; '.join(absent)}")
+    if unanswered := len(hits) - len(tracks) - len(absent):
+        notes.append(
+            f"Deezer did not answer for {unanswered} songs of the charts:"
+            " ask again in a minute"
+        )
+    return _pick(tracks, len(tracks), set()), notes
+
+
 async def _fill(
     pools: list[Pool], target: int, total: int, dates: _Dates
 ) -> tuple[list[dict], str]:
@@ -771,6 +817,7 @@ async def build(
     albums: list[str] | None = None,
     tracks_per_album: int = 2,
     style: str | None = None,
+    chart: str | None = None,
     duration_minutes: int | None = None,
     similar: int | None = None,
     favorites: list[str] | None = None,
@@ -781,15 +828,16 @@ async def build(
     save: bool = True,
     import_to: str | None = None,
 ) -> dict:
-    """Build a playlist from songs, or the popular tracks of albums, artists or a style.
+    """Build a playlist from songs, albums, artists, a style or the charts of the day.
 
     See the `music_playlist_build` tool for the arguments.
     """
     artists, listed, albums = _clean(artists), _clean(tracks), _clean(albums)
     favorites = artists if favorites is None else _clean(favorites)
     style = " ".join((style or "").split())
-    if not (artists or favorites or listed or albums or style):
-        raise ValueError("Provide at least one artist, album, track or a style")
+    place = charts.check_place(chart) if chart and chart.strip() else ""
+    if not (artists or favorites or listed or albums or style or place):
+        raise ValueError("Provide at least one artist, album, track, style or chart")
     if len(listed) > MAX_LISTED:
         raise ValueError(f"Provide at most {MAX_LISTED} tracks")
     if len(albums) > MAX_ALBUMS:
@@ -799,7 +847,7 @@ async def build(
     minutes = DEFAULT_MINUTES if duration_minutes is None else duration_minutes
     target = max(10, min(minutes, 600)) * 60
     if similar is None:
-        similar = 0 if style else 10
+        similar = 0 if style or place else 10
     exclude = _clean(exclude)
     dates = _Dates(since, until)
     missing: list[dict] = []
@@ -855,6 +903,22 @@ async def build(
             pools += [
                 p for p in of_style if p[1] and p[1][0]["artist"]["id"] not in named
             ]
+    if place:
+        # A song lasts about 3 minutes: this leaves some spare ones.
+        count = charts.SIZE * 3 if dates.requested else target // 120 + 5
+        try:
+            hits, about = await _chart_tracks(place, exclude, count)
+        except GrooveError as exc:
+            missing.append({"name": f"chart {place}", "error": str(exc)})
+        else:
+            notes += about
+            keys = {key for t in hits for key in _keys(t)}
+            pools = [
+                (weight, [t for t in pool if keys.isdisjoint(_keys(t))])
+                for weight, pool in pools
+            ]
+            # In the order of the charts, for half of the time if there are artists.
+            pools.append((max(1, sum(weight for weight, _ in pools)), hits))
     if pools:
         pools = [
             (weight, [t for t in pool if already.isdisjoint(_keys(t))])
@@ -880,9 +944,10 @@ async def build(
     if dates.is_down or dates.hasty:
         notes.append("MusicBrainz is unavailable: some years may be those of reissues")
 
-    name = (name or "").strip() or " ".join(
-        ["Playlist", *([style] if style else artists[:1])]
-    )
+    subject = [style] if style else artists[:1]
+    if place and not subject:
+        subject = ["top", place.upper(), date.today().isoformat()]
+    name = (name or "").strip() or " ".join(["Playlist", *subject])
     file, links = None, []
     if save or import_to:
         isrcs = {t["id"]: t["isrc"] for t in chosen if t.get("isrc")}

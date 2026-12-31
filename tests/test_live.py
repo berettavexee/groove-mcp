@@ -157,6 +157,16 @@ async def test_live_suggestions():
     assert "月光花" in janne["songs_of_artist"]
 
 
+async def test_live_playlist_of_the_charts():
+    result = await server.mcp.call_tool(
+        "music_playlist_build", {"chart": "fr", "duration_minutes": 60}
+    )
+    result = json.loads(result.content[0].text)
+
+    assert result["notes"][0] == "Charts of the day (FR): Spotify, Apple Music"
+    assert result["track_count"] > 12
+
+
 async def test_live_playlist_of_a_style():
     result = await server.mcp.call_tool(
         "music_playlist_build", {"style": "city pop", "duration_minutes": 60}

@@ -46,8 +46,8 @@ INSTRUCTIONS = {
 Start with music_track_lookup, music_album_lookup or music_artist_lookup: a single
 call merges Deezer, MusicBrainz, lyrics, Wikipedia and more, and returns the IDs
 needed by the source-specific tools, if any.
-For a playlist, choose the songs, the albums, the artists or a style:
-music_playlist_build does the rest in one call.""",
+For a playlist, choose the songs, the albums, the artists, a style or the charts of a
+country: music_playlist_build does the rest in one call.""",
     "deezer": """\
 Deezer lists are shortened: "readable": false marks unavailable tracks, and the
 deezer_*_info tools give links and images.""",
@@ -154,6 +154,7 @@ async def music_playlist_build(
     albums: list[str] | None = None,
     tracks_per_album: int = 2,
     style: str | None = None,
+    chart: str | None = None,
     duration_minutes: int | None = None,
     similar: int | None = None,
     favorites: list[str] | None = None,
@@ -169,7 +170,8 @@ async def music_playlist_build(
     Give `tracks` to choose the songs yourself: this tool finds and checks them. Give
     `albums`, e.g. the best ones of a year, to have the most popular tracks of each.
     Give `artists` or a `style` to have popular studio tracks picked, alternating
-    artists. With several of them, `tracks` come first, then `albums`. Unavailable
+    artists. Give a `chart` to have the hits of the moment, the most popular first.
+    With several of them, `tracks` come first, then `albums`. Unavailable
     tracks and duplicates are left out. The file has the ISRCs: services such as TuneMyMusic or Soundiiz can
     import it into a streaming account.
 
@@ -185,11 +187,13 @@ async def music_playlist_build(
         tracks_per_album: Number of tracks of each album, the most popular first.
         style: Genre or theme, e.g. "thrash metal": artists come from the public
             playlists with this name. Short and common names work best.
+        chart: Country code, e.g. "fr", or "world": songs come from the charts of the
+            day of Spotify and Apple Music, and Shazam for the world.
         duration_minutes: Duration to reach (10-600), 120 by default. If `tracks` and
             `albums` are longer, those out of the period then the last ones are in `left_out`:
             give some spare songs at the end. By default, all of them are kept.
         similar: Number of artists similar to `artists` to add (0-30). By default
-            10, or 0 with a `style`. Use 0 when `artists` is already the complete list.
+            10, or 0 with a `style` or a `chart`. Use 0 when `artists` is already the complete list.
         favorites: Artists given twice as many tracks as the others. By default,
             `artists` are favored over the similar ones.
         exclude: Names of the artists to leave out.
@@ -208,6 +212,7 @@ async def music_playlist_build(
         albums=albums,
         tracks_per_album=tracks_per_album,
         style=style,
+        chart=chart,
         duration_minutes=duration_minutes,
         similar=similar,
         favorites=favorites,

@@ -13,8 +13,8 @@ returns a single record with the IDs needed by the other tools:
   label, genres, tracklist, cover, Wikipedia summary, links
 - `music_artist_lookup` — By name: biography, origin, genres, studio albums, EPs, top
   tracks, similar artists, links
-- `music_playlist_build` — From songs, albums, artists or a style: a playlist saved as a
-  CSV file
+- `music_playlist_build` — From songs, albums, artists, a style or the charts: a playlist
+  saved as a CSV file
 
 When a name is not found, the closest ones are suggested. For a track, this includes titles
 in another alphabet ("Группа крови" for "Gruppa krovi"), or else songs of the artist.
@@ -43,7 +43,7 @@ MusicBrainz is often saturated. An artist then comes from the next catalog that 
 
 ## Playlists
 `music_playlist_build` makes dozens of requests, but the assistant only receives the
-result. It works in four ways, which can be combined:
+result. It works in five ways, which can be combined:
 
 - **By songs** (`tracks`), for a theme or a mood: the assistant chooses the songs, and
   the tool finds each one, checks that it is available, and keeps the order. Between
@@ -74,6 +74,14 @@ same sessions, and MusicBrainz knows their genres: the most famous artists do no
 first for everyone, those with nothing in common are left out, and those who share the
 genres with the most votes come forward. Deezer answers for
 the artists that ListenBrainz hardly knows, or when these services are down.
+
+- **By charts** (`chart`), with a country code such as "fr", or "world": the tool merges the
+  charts of the day of Spotify (through kworb) and Apple Music, and Shazam for the world. A
+  song near the top of a chart stays there, and those that several charts have come
+  forward. If a service is down, the others are enough, and `notes` names those used.
+  Songs keep the order of the charts, without the Christmas songs. With artists or a style,
+  the charts take half of the time. No key is needed, and MusicBrainz is only asked with a
+  period.
 
 With a `duration_minutes`, a list of songs or albums that is too long is shortened: the
 songs out of the period go first, then the last ones, and `left_out` lists them. Without

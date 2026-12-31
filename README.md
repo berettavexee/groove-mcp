@@ -25,8 +25,8 @@ key.
 
 - **One question, one answer.** A single call queries several catalogs, matches the
   results, and returns one record: album, original date, label, genres, credits, cover.
-- **From a request to your streaming account.** Songs, albums, artists or a style become a
-  playlist, and a [Soundiiz](https://soundiiz.com) link brings it
+- **From a request to your streaming account.** Songs, albums, artists, a style or the hits
+  of the day become a playlist, and a [Soundiiz](https://soundiiz.com) link brings it
   [into Deezer, Spotify and others](#into-your-streaming-account).
 - **Light on tokens.** Dozens of requests are made, compared and sorted on your computer.
   The assistant makes one call, and reads a short answer.
@@ -160,9 +160,9 @@ See [Installation](#installation) for the other clients, and
 | `music_track_lookup` | Title and artist, or ISRC | Album, dates, label, genres, BPM, credits, cover, lyrics |
 | `music_album_lookup` | Title and artist, or barcode | Type, original date, label, genres, tracklist, cover, summary |
 | `music_artist_lookup` | Name | Biography, origin, genres, albums, top tracks, similar artists |
-| `music_playlist_build` | Songs, albums, artists or a style | A playlist, saved as a CSV file, and a link to import it if you ask |
+| `music_playlist_build` | Songs, albums, artists, a style or the charts of a country | A playlist, saved as a CSV file, and a link to import it if you ask |
 
-Playlists can be made in four ways, which can be combined:
+Playlists can be made in five ways, which can be combined:
 
 - **By songs**, for a theme or a mood: the assistant chooses them, the tool finds and checks
   each one.
@@ -170,6 +170,7 @@ Playlists can be made in four ways, which can be combined:
   original edition.
 - **By artists**: their popular tracks, and those of similar artists if you want.
 - **By style**, e.g. "thrash metal" or "city pop": what people put in their public playlists.
+- **By charts**, e.g. the hits of the day in France: Spotify, Apple Music and Shazam in one.
 
 Whatever the way, a censored version is never chosen when Deezer has the original one.
 
