@@ -158,9 +158,107 @@ async def test_a_playlist_from_the_charts(hits):
         "Charts of the day (FR): Spotify",
         "Charts that did not answer: Apple Music",
         "Christmas songs left out of the charts: 1",
-        "Songs of the charts not found on Deezer: Nobody - Unknown Song",
+        "Songs of the charts not found on Deezer: 4. Nobody - Unknown Song",
     ]
     assert "not_found" not in result
+
+
+def names(result):
+    return [t.split(" (")[0] for t in result["tracks"]]
+
+
+async def test_an_exact_number_of_songs(hits):
+    """The fifth song replaces the Christmas one and the one that Deezer does not have."""
+    result = await playlist.build(chart="fr", chart_tracks=3)
+
+    assert names(result) == [
+        "Tiakola - Jet Lag",
+        "Djadja & Dinaz - Affaires",
+        "Ninho - Jefe",
+    ]
+    assert result["name"].startswith("Playlist top 3 FR 20")
+    assert "Not enough tracks: add artists" not in result["notes"]
+
+
+async def test_no_more_songs_than_asked(hits):
+    result = await playlist.build(chart="fr", chart_tracks=1)
+
+    assert names(result) == ["Tiakola - Jet Lag"]
+    assert len([u for u in hits.urls() if "/search/track" in u]) == 1
+
+
+async def test_a_chart_that_is_too_short_is_reported(hits):
+    result = await playlist.build(chart="fr", chart_tracks=20)
+
+    assert result["track_count"] == 3
+    assert "Only 3 songs of the charts are suitable" in result["notes"]
+
+
+async def test_the_number_does_not_count_the_songs_asked_for(hits):
+    result = await playlist.build(
+        chart="fr", chart_tracks=2, tracks=["Tiakola - Jet Lag"]
+    )
+
+    assert names(result) == [
+        "Tiakola - Jet Lag",
+        "Djadja & Dinaz - Affaires",
+        "Ninho - Jefe",
+    ]
+
+
+async def test_artists_complete_an_exact_number_of_songs(hits):
+    star = {"id": 9, "name": "Star", "nb_fan": 10}
+    hits.add(f"{DEEZER}/search/artist", {"data": [star]})
+    own = [on_deezer(90 + i, "Star", f"Song {i}") for i in range(9)]
+    own = [t | {"artist": {"id": 9, "name": "Star"}} for t in own]
+    hits.add(f"{DEEZER}/artist/9/top", {"data": own})
+
+    result = await playlist.build(
+        chart="fr", chart_tracks=2, artists=["Star"], duration_minutes=15
+    )
+
+    assert [n.split(" - ")[0] for n in names(result)] == [
+        "Tiakola",
+        "Djadja & Dinaz",
+        "Star",
+        "Star",
+        "Star",
+    ]
+
+
+async def test_an_exact_number_of_songs_of_a_period(hits):
+    """Those out of the period are replaced, unlike the songs asked for by name."""
+    for number, year in ((1, 2010), (3, 2026), (4, 2026)):
+        details = {"id": number, "isrc": f"FRZ03{year % 100}{number:05}"}
+        hits.add(
+            f"{DEEZER}/track/{number}", details | {"release_date": f"{year}-01-01"}
+        )
+    hits.add(
+        "https://musicbrainz.org/ws/2/recording",
+        {"count": 0, "offset": 0, "recordings": []},
+    )
+    hits.add("https://itunes.apple.com/search", {"results": []})
+
+    result = await playlist.build(chart="fr", chart_tracks=2, since=2026)
+
+    assert names(result) == ["Djadja & Dinaz - Affaires", "Ninho - Jefe"]
+    assert "outside_period" not in result
+
+
+async def test_songs_that_there_is_no_time_to_date_are_not_used(hits, monkeypatch):
+    monkeypatch.setattr(playlist, "BUILD_SECONDS", 0)
+    monkeypatch.setattr(playlist, "MIN_DATING_SECONDS", 0)
+    monkeypatch.setattr(playlist, "CHART_ROUND", 2)
+
+    result = await playlist.build(
+        chart="fr", chart_tracks=2, since=2026, tracks=["Tiakola - Jet Lag"]
+    )
+
+    assert names(result) == ["Tiakola - Jet Lag"]
+    assert (
+        "There was no time to date more songs of the charts: ask again"
+        in result["notes"]
+    )
 
 
 @pytest.mark.parametrize("place", ["fr", "world"])
@@ -182,6 +280,12 @@ async def test_charts_are_asked_for_once_a_day(api, monkeypatch, place):
     now = datetime(2027, 1, 1, 0, 5).timestamp()
     await charts.get_chart(place)
     assert len(api.urls()) == 2 * asked
+
+
+async def test_a_number_without_a_chart(api):
+    with pytest.raises(ValueError, match="needs a `chart`"):
+        await playlist.build(artists=["Star"], chart_tracks=20)
+    api.assert_not_called()
 
 
 async def test_a_refusal_of_deezer_is_not_a_missing_song(hits, monkeypatch):

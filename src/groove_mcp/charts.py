@@ -15,6 +15,7 @@ from .http import time_limit
 from .matching import normalize
 
 WORLD = "world"
+SOURCES = ("Spotify", "Apple Music", "Shazam")
 SIZE = 100  # songs read in each chart
 HEAD = 10  # the higher, the less the first places count
 CHART_SECONDS = 12.0

@@ -155,6 +155,7 @@ async def music_playlist_build(
     tracks_per_album: int = 2,
     style: str | None = None,
     chart: str | None = None,
+    chart_tracks: int | None = None,
     duration_minutes: int | None = None,
     similar: int | None = None,
     favorites: list[str] | None = None,
@@ -189,6 +190,8 @@ async def music_playlist_build(
             playlists with this name. Short and common names work best.
         chart: Country code, e.g. "fr", or "world": songs come from the charts of the
             day of Spotify and Apple Music, and Shazam for the world.
+        chart_tracks: Exact number of songs of the `chart`, e.g. 20 for a top 20 (100
+            at most). By default, they fill the duration.
         duration_minutes: Duration to reach (10-600), 120 by default. If `tracks` and
             `albums` are longer, those out of the period then the last ones are in `left_out`:
             give some spare songs at the end. By default, all of them are kept.
@@ -213,6 +216,7 @@ async def music_playlist_build(
         tracks_per_album=tracks_per_album,
         style=style,
         chart=chart,
+        chart_tracks=chart_tracks,
         duration_minutes=duration_minutes,
         similar=similar,
         favorites=favorites,

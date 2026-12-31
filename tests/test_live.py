@@ -268,3 +268,11 @@ async def check(name, arguments, expected):
     json.loads(text)
     for fragment in expected:
         assert fragment in text
+
+
+async def test_live_exact_number_of_songs_of_a_chart():
+    result = await server.mcp.call_tool(
+        "music_playlist_build", {"chart": "ro", "chart_tracks": 20, "save": False}
+    )
+
+    assert json.loads(result.content[0].text)["track_count"] == 20

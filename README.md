@@ -170,7 +170,7 @@ Playlists can be made in five ways, which can be combined:
   original edition.
 - **By artists**: their popular tracks, and those of similar artists if you want.
 - **By style**, e.g. "thrash metal" or "city pop": what people put in their public playlists.
-- **By charts**, e.g. the hits of the day in France: Spotify, Apple Music and Shazam in one.
+- **By charts**, e.g. the top 20 of the day in France: Spotify, Apple Music and Shazam in one.
 
 Whatever the way, a censored version is never chosen when Deezer has the original one.
 
