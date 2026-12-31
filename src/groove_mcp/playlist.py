@@ -23,6 +23,7 @@ from .matching import (
     Song,
     is_named,
     is_same_artist,
+    is_same_title,
     normalize,
     simpler_name,
     split_precision,
@@ -679,12 +680,16 @@ async def _style_pools(style: str, excluded: set[str]) -> tuple[list[Pool], str]
 
 async def _find_hit(hit: charts.Hit) -> dict:
     """A song of a chart on Deezer, by its first artist, or by all of them for a duo."""
-    for name in hit.names[:-1]:
+    *others, last = hit.spellings()
+    for artist, title in others:
         try:
-            return await _find_track(f"{name} - {hit.title}")
+            track = await _find_track(f"{artist} - {title}")
         except NotFoundError:
-            pass
-    return await _find_track(f"{hit.names[-1]} - {hit.title}")
+            continue
+        # A Latin title is not the one of the chart: it must be the same on Deezer.
+        if title == hit.title or is_same_title(title, track["title"]):
+            return track
+    return await _find_track(" - ".join(last))
 
 
 async def _chart_tracks(
@@ -704,14 +709,16 @@ async def _chart_tracks(
     notes = [f"Charts of the day ({of}): {', '.join(chart.sources)}"]
     if chart.failed:
         notes.append(f"Charts that did not answer: {', '.join(chart.failed)}")
-    festive = [h for h in chart.hits if _CHRISTMAS.search(h.title)]
+    festive = [
+        h for h in chart.hits if any(_CHRISTMAS.search(t) for _, t in h.spellings())
+    ]
     if festive:
         notes.append(f"Christmas songs left out of the charts: {len(festive)}")
     hits = [
         (rank, h)
         for rank, h in enumerate(chart.hits, 1)
         if h not in festive
-        and not any(is_same_artist(n, e) for n in h.names for e in exclude)
+        and not any(is_same_artist(n, e) for n, _ in h.spellings() for e in exclude)
     ]
     tracks: list[dict] = []
     absent: list[str] = []

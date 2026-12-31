@@ -270,6 +270,17 @@ async def check(name, arguments, expected):
         assert fragment in text
 
 
+async def test_live_japanese_songs_are_found_by_their_latin_title():
+    result = await server.mcp.call_tool(
+        "music_playlist_build", {"chart": "jp", "chart_tracks": 20, "save": False}
+    )
+
+    result = json.loads(result.content[0].text)
+    assert result["track_count"] == 20
+    missing = [n for n in result["notes"] if "not found on Deezer" in n]
+    assert "".join(missing).count(";") < 5  # most of them were missing without it
+
+
 async def test_live_exact_number_of_songs_of_a_chart():
     result = await server.mcp.call_tool(
         "music_playlist_build", {"chart": "ro", "chart_tracks": 20, "save": False}

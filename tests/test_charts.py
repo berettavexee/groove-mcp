@@ -26,7 +26,9 @@ def spotify(*songs):
 
 def apple(*songs):
     names = [s.split(" - ") for s in songs]
-    results = [{"id": "1", "artistName": a, "name": t} for a, t in names]
+    results = [
+        {"id": str(i), "artistName": a, "name": t} for i, (a, t) in enumerate(names, 1)
+    ]
     return {"feed": {"title": "Top", "country": "fr", "results": results}}
 
 
@@ -161,6 +163,124 @@ async def test_a_playlist_from_the_charts(hits):
         "Songs of the charts not found on Deezer: 4. Nobody - Unknown Song",
     ]
     assert "not_found" not in result
+
+
+LOOKUP = "https://itunes.apple.com/lookup"
+SEARCH = "https://itunes.apple.com/search"
+
+
+def sold(number, artist, title):
+    return {"trackId": number, "artistName": artist, "trackName": title}
+
+
+async def test_japanese_songs_have_their_latin_title(api):
+    """Deezer has "Lilac", where the charts have "ライラック"."""
+    api.add(SPOTIFY_FR, content=spotify("Green - ライラック", "Vaundy - しわあわせ"))
+    api.add(APPLE, apple("Green - ライラック", "Green - Brand New"))
+    api.add(LOOKUP, {"results": [sold(1, "GREEN", "Lilac")]})
+    api.add(
+        LOOKUP, {"results": [sold(7, "Other", "No"), sold(8, "Vaundy", "Shi (Live)")]}
+    )
+    found = [
+        sold(6, "V", "別の曲"),
+        sold(7, "V", "しわあわせ"),
+        sold(8, "V", "しわあわせ (Live)"),
+    ]
+    api.add(SEARCH, {"results": found})
+
+    chart = await charts.get_chart("fr")
+
+    assert [(h.title, h.latin) for h in chart.hits] == [
+        ("ライラック", ("GREEN", "Lilac")),
+        ("しわあわせ", ("Vaundy", "Shi")),  # by search, as only Spotify has it
+        ("Brand New", None),
+    ]
+    lookups = [dict(r.url.params) for r in api.requests if "/lookup" in str(r.url)]
+    assert [p["id"] for p in lookups] == ["1", "7,8"]
+    asked = len(api.requests)
+    assert await charts.get_chart("fr") == chart
+    assert len(api.requests) == asked
+
+
+@pytest.mark.parametrize(
+    "on_spotify",
+    [
+        "ILLIT - You're Under Arrest",
+        "ILLIT - 체포하겠어",
+        "아일릿 - 체포하겠어",
+        "아일릿 - You're Under Arrest",
+    ],
+)
+async def test_latin_names_merge_the_charts(api, on_spotify):
+    api.add(SPOTIFY_FR, content=spotify("Alpha - Hit", on_spotify))
+    api.add(APPLE, apple("아일릿 - 체포하겠어", "米津玄師 - IRIS OUT"))
+    latin = [
+        sold(1, "ILLIT", "You're Under Arrest"),
+        sold(2, "Kenshi Yonezu", "IRIS OUT"),
+    ]
+    api.add(LOOKUP, {"results": latin})
+
+    chart = await charts.get_chart("fr")
+
+    assert [h.latin for h in chart.hits] == [
+        ("ILLIT", "You're Under Arrest"),  # in both charts, thus the first
+        None,
+        ("Kenshi Yonezu", "IRIS OUT"),  # only the artist has another name
+    ]
+
+
+async def test_songs_are_not_searched_when_apple_has_no_latin_title(api):
+    """Deezer has the Thai titles, which Apple does not translate."""
+    api.add(SPOTIFY_FR, content=spotify("PUN - ที่เดิม"))
+    api.add(APPLE, apple("Z9 - ไม่รักดีกว่า"))
+    api.add(LOOKUP, {"results": [sold(1, "Z9", "ไม่รักดีกว่า")]})
+
+    chart = await charts.get_chart("fr")
+
+    assert [h.latin for h in chart.hits] == [None, None]
+    assert SEARCH not in api.urls()
+
+
+async def test_a_chart_does_without_latin_titles(api):
+    api.add(SPOTIFY_FR, content=spotify("A - One"))
+    api.add(APPLE, apple("Green - ライラック"))
+    api.add(LOOKUP, status=403)
+
+    chart = await charts.get_chart("fr")
+
+    assert titles(chart) == ["One", "ライラック"]
+    assert chart.failed == []
+
+
+@pytest.mark.parametrize(
+    ("found", "expected"),
+    [
+        ("Hana Taba", ["Green - Hana Taba"]),
+        ("Hanabi", []),  # another song, though its title is close
+    ],
+)
+async def test_a_latin_title_is_the_same_on_deezer(api, found, expected):
+    api.add(SPOTIFY_FR, content=spotify("Green - 花束", "Alpha - Hit"))
+    api.add(APPLE, apple("Green - 花束"))
+    api.add(LOOKUP, {"results": [sold(1, "Green", "Hanataba")]})
+    songs = [on_deezer(1, "Green", found), on_deezer(2, "Alpha", "Hit")]
+    api.add(f"{DEEZER}/search/track", {"data": songs, "total": 2})
+
+    result = await playlist.build(chart="fr", save=False)
+
+    assert names(result) == [*expected, "Alpha - Hit"]
+
+
+async def test_an_artist_is_excluded_by_its_latin_name(api):
+    api.add(SPOTIFY_FR, content=spotify("아일릿 - 체포하겠어", "Alpha - Hit"))
+    api.add(APPLE, apple("아일릿 - 체포하겠어"))
+    api.add(LOOKUP, {"results": [sold(1, "ILLIT", "You're Under Arrest")]})
+    songs = [on_deezer(1, "ILLIT", "You're Under Arrest"), on_deezer(2, "Alpha", "Hit")]
+    api.add(f"{DEEZER}/search/track", {"data": songs, "total": 2})
+
+    result = await playlist.build(chart="fr", exclude=["Illit"], save=False)
+
+    assert names(result) == ["Alpha - Hit"]
 
 
 def names(result):

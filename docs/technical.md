@@ -88,6 +88,11 @@ the artists that ListenBrainz hardly knows, or when these services are down.
   after the albums. Otherwise they fill the duration, or half of it with artists or a
   style. No key is needed, and MusicBrainz is only asked with a period.
 
+  Outside Japan, Deezer has "Lilac" for "ライラック". For the charts of a country, iTunes gives
+  the Latin titles of the songs of Apple Music in a single request. If there are some, it is
+  also asked about the first 10 songs that only Spotify has. A Latin title must be the same
+  on Deezer.
+
 With a `duration_minutes`, a list of songs or albums that is too long is shortened: the
 songs out of the period go first, then the last ones, and `left_out` lists them. Without
 it, every song is kept.

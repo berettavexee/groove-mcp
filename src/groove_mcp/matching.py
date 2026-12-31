@@ -70,6 +70,12 @@ def similarity(a: str | None, b: str | None) -> float:
     return 1.0 if a == b else SequenceMatcher(None, a, b).ratio()
 
 
+def is_same_title(asked: str, found: str) -> bool:
+    """Whether two titles hardly differ, whatever their spaces."""
+    a, b = (normalize(title).replace(" ", "") for title in (asked, found))
+    return similarity(a, b) >= SAME_SONG
+
+
 def name_similarity(asked: str | None, found: str | None) -> float:
     """Similarity of artist names, knowing that some have a second one.
 
@@ -134,7 +140,8 @@ def resembles(asked: str, found: str) -> bool:
     return a in b or b in a or similarity(asked, found) >= 0.6
 
 
-def _is_latin(text: str) -> bool:
+def is_latin(text: str) -> bool:
+    """Whether all the letters of a text are Latin ones, accents included."""
     return all("LATIN" in unicodedata.name(c, "") for c in text if c.isalpha())
 
 
@@ -143,7 +150,7 @@ def in_other_alphabet(asked: str, found: str) -> bool:
 
     There is no telling whether it is, but no resemblance is to be expected.
     """
-    return _is_latin(asked) != _is_latin(found)
+    return is_latin(asked) != is_latin(found)
 
 
 def _key_words(text: str) -> list[str]:
