@@ -9,6 +9,7 @@ from groove_mcp.matching import (
     is_described,
     is_led_by,
     is_named,
+    is_other_name,
     is_same_artist,
     main_title,
     name_similarity,
@@ -224,6 +225,32 @@ def test_is_described(precision, expected):
 )
 def test_one_of_the_artists_may_be_credited_alone(asked, found, credited):
     assert (credit_similarity(asked, found) >= 0.9) is credited
+
+
+@pytest.mark.parametrize(
+    ("asked", "found", "expected"),
+    [
+        ("Tena", "YENA", True),
+        ("Adela", "Adele", True),
+        ("Anna", "Annabelle", True),
+        ("Tena", "TENA", False),
+        ("Pink", "P!nk", False),
+        ("Ke$ha", "Kesha", False),
+        ("ACDC", "AC/DC", False),
+        ("JayZ", "JAY-Z", False),
+        ("Bjork", "Björk", False),
+        ("Cure", "The Cure", False),
+        ("Soobin", "Soobin Hoàng Sơn", False),
+        ("Olica & Nick IT", "Olica", False),
+        ("優里", "Yuuri (優里)", False),
+        ("Metalica", "Metallica", False),
+        ("Jung Kook", "Jungkook", False),
+        ("La Cima Cartel", "La Cima", False),
+        ("!!!", "Chk Chk Chk", False),
+    ],
+)
+def test_a_short_name_with_another_letter_is_someone_else(asked, found, expected):
+    assert is_other_name(asked, found) is expected
 
 
 def test_the_full_credit_is_better_than_a_part_of_it():

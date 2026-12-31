@@ -30,6 +30,7 @@ from .matching import (
     in_other_alphabet,
     is_described,
     is_led_by,
+    is_other_name,
     main_title,
     name_similarity,
     normalize,
@@ -173,7 +174,8 @@ def _choose_track(tracks: list[dict], title: str, artist: str | None) -> dict | 
     def score(track: dict) -> float:
         by = 1.0
         if artist and not by_band(track):
-            by = name_similarity(artist, track["artist"]["name"])
+            name = track["artist"]["name"]
+            by = 0 if is_other_name(artist, name) else name_similarity(artist, name)
         return min(closeness[spelling(track)], by)
 
     def rank(track: dict) -> tuple:
@@ -216,6 +218,12 @@ async def search_deezer_track(title: str, artist: str | None) -> dict:
         found = _choose_track(tracks, title, artist)
         if found and not (is_other_version(found, title) or is_censored(found)):
             break  # else, the next search may know the original
+    if found is None and (simple := main_title(title)) != title:
+        # Deezer may find nothing at all because of "(feat. Someone)".
+        query = f"{artist} {simple}" if artist else simple
+        results = (await deezer.search_data(query, "track", TRACK_CANDIDATES))["data"]
+        tracks += [t for t in results if homonym in (None, t["artist"]["id"])]
+        found = _choose_track(tracks, title, artist)
     if found is None:
         raise NotFoundError("No matching Deezer track", _suggest(tracks, title, artist))
     if artist and is_other_version(found, title):
@@ -468,7 +476,9 @@ def _album_score(album: dict, title: str, artist: str | None) -> float:
     spellings = title, simple, " ".join(words(title))
     score = max(track_score(t, None, album["title"], None) for t in spellings)
     if artist:
-        score = min(score, credit_similarity(artist, album["artist"]["name"]))
+        name = album["artist"]["name"]
+        by = 0 if is_other_name(artist, name) else credit_similarity(artist, name)
+        score = min(score, by)
     if words(album["title"]) != words(title):
         score -= 0.01 if words(album["title"]) == words(simple) else 0.02
     if album.get("record_type") == "single":  # often has the title of the album

@@ -7,6 +7,7 @@ from difflib import SequenceMatcher
 
 Song = tuple[str, str]  # artist, title
 SAME_SONG = 0.9  # score above which a candidate is the song, or a version of it
+SHORT_NAME = 6  # letters of a name, up to which each of them counts
 
 _FEATURING = re.compile(r"\b(?:feat|ft|featuring)\b.*", re.IGNORECASE)
 _BRACKETS = re.compile(r"[(\[].*?[)\]]")
@@ -76,6 +77,31 @@ def name_similarity(asked: str | None, found: str | None) -> float:
     """
     names = [found, *re.findall(r"[(\[](.+?)[)\]]", found or "")]
     return max(similarity(asked, name) for name in names)
+
+
+def is_other_name(asked: str, found: str) -> bool:
+    """Whether a short name has another letter: "Tena" is not "YENA".
+
+    In a longer name, it is rather a spelling mistake. A sign may stand for a letter, as
+    in "P!nk", and one of the names may have more words, as "The Cure".
+    """
+
+    def is_written(name: str, other: str) -> bool:
+        pattern = "".join(c if c.isalnum() else ".?" for c in _fold(name))
+        return bool(re.fullmatch(pattern, "".join(_fold(other).split())))
+
+    def may_be(name: str) -> bool:
+        a, b = words(asked), words(name)
+        return (
+            set(a) <= set(b)
+            or set(b) <= set(a)
+            or min(len("".join(a)), len("".join(b))) > SHORT_NAME
+            or is_written(asked, name)
+            or is_written(name, asked)
+        )
+
+    # Some artists have a second name in brackets.
+    return not any(may_be(name) for name in (found, *split_precision(found)) if name)
 
 
 def credit_similarity(asked: str | None, found: str | None) -> float:

@@ -1302,6 +1302,32 @@ async def test_another_version_is_kept_when_deezer_is_busy(api):
     assert result["tracks"] == ["Alpha - Hit (Live) (4:00)"]
 
 
+async def test_a_song_that_deezer_only_finds_without_its_guest(api):
+    """Deezer finds nothing with "(feat. Someone)" in the search, for some songs."""
+    api.add(f"{DEEZER}/search/track", sample())
+    api.add(f"{DEEZER}/search/track", sample())
+    api.add(f"{DEEZER}/search/track", sample(track(1, 1, "Hit")))
+
+    result = await playlist.build(tracks=["Alpha - Hit (feat. Beta)"], save=False)
+
+    assert result["tracks"] == ["Alpha - Hit (4:00)"]
+    assert "notes" not in result
+    assert [r.url.params["q"] for r in api.requests if "/search/" in str(r.url)] == [
+        'artist:"Alpha" track:"Hit (feat. Beta)"',
+        "Alpha Hit (feat. Beta)",
+        "Alpha Hit",
+    ]
+
+
+async def test_the_song_of_someone_with_a_similar_name(api):
+    """ "Star" by Tena is not "STAR!" by YENA."""
+    other = track(1, 1, "STAR!") | {"artist": {"id": 1, "name": "YENA"}}
+    api.add(f"{DEEZER}/search/track", sample(other))
+
+    with pytest.raises(NotFoundError, match="Did you mean: STAR! by YENA"):
+        await playlist.build(tracks=["Tena - Star"], save=False)
+
+
 async def test_another_version_is_reported(api):
     api.add(f"{DEEZER}/artist/1/top", {"data": []})
     api.add(f"{DEEZER}/search/track", sample(

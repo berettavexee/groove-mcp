@@ -18,6 +18,8 @@ returns a single record with the IDs needed by the other tools:
 
 When a name is not found, the closest ones are suggested. For a track, this includes titles
 in another alphabet ("Группа крови" for "Gruppa krovi"), or else songs of the artist.
+For a track or an album, the name of the artist may have a spelling mistake, unless it has
+6 letters or fewer: "Tena" is not "YENA".
 `sources` tells what each catalog answered: when one is down, the others still count.
 
 For an artist, `homonyms` lists the others with the same name. Unusual capitals matter:
