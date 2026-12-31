@@ -12,6 +12,8 @@ from groove_mcp.http import (
     MAX_ATTEMPTS,
     MAX_INVITED_ATTEMPTS,
     ApiClient,
+    give_up,
+    give_up_after,
     time_limit,
 )
 
@@ -74,6 +76,46 @@ async def test_retries_stop_when_the_time_is_up(api, client, monkeypatch):
     with pytest.raises(UpstreamUnavailableError):
         await client.get("/item")
     assert len(api.requests) == 1
+
+
+async def test_a_service_that_does_not_answer_is_given_up(api, client):
+    api.add(f"{URL}/1", status=503)
+    api.add(f"{URL}/2", {"a": 2})
+
+    with give_up_after("test", 1):
+        with pytest.raises(UpstreamUnavailableError, match="HTTP 503"):
+            await client.get("/item/1")
+        with pytest.raises(UpstreamUnavailableError, match="is not answering"):
+            await client.get("/item/2")
+        assert len(api.requests) == MAX_ATTEMPTS  # the second one was not sent
+    assert await client.get("/item/2") == {"a": 2}
+
+
+async def test_a_request_that_was_not_sent_is_not_a_failure(api, client):
+    api.add(URL, {"a": 1})
+
+    with give_up_after("test", 1):
+        with time_limit(0), pytest.raises(UpstreamUnavailableError, match="No time"):
+            await client.get("/item")
+        assert await client.get("/item") == {"a": 1}
+        give_up("test")
+        with pytest.raises(UpstreamUnavailableError, match="is not answering"):
+            await client.get("/item", {"q": "other"})
+
+
+async def test_only_failures_make_give_up_a_service(api, client):
+    """Neither what does not exist, nor another service, nor an expired copy."""
+    api.add(f"{URL}/1", status=404)
+    api.add(f"{URL}/2", {"a": 2})
+    api.add(f"{URL}/3", {"a": 3})
+    api.add(f"{URL}/3", status=503)
+    await client.get("/item/3", ttl=0)
+
+    with give_up_after("other", 0), give_up_after("test", 1):
+        with pytest.raises(NotFoundError):
+            await client.get("/item/1")
+        assert await client.get("/item/3", ttl=0) == {"a": 3}
+        assert await client.get("/item/2") == {"a": 2}
 
 
 async def test_a_time_limit_keeps_what_was_answered(api, client):

@@ -1,0 +1,129 @@
+[
+  {
+    "area": "Paris",
+    "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+    "begin_year": 2011,
+    "mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+    "name": "Shaârghot",
+    "release_group": [
+      {
+        "artist_credit_name": "Shaârghot",
+        "artists": [
+          {
+            "artist_credit_name": "Shaârghot",
+            "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+            "join_phrase": ""
+          }
+        ],
+        "date": "2013-07-13",
+        "mbid": "d495cb07-2a79-47ca-957e-f24f86afe03e",
+        "name": "Mad Party",
+        "type": "EP"
+      },
+      {
+        "artist_credit_name": "Shaârghot",
+        "artists": [
+          {
+            "artist_credit_name": "Shaârghot",
+            "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+            "join_phrase": ""
+          }
+        ],
+        "caa_id": 13105611947,
+        "caa_release_mbid": "5f16a227-d655-46ce-a743-4962aab4c747",
+        "date": "2016-01-06",
+        "mbid": "3b20bd7c-bc58-4752-a852-9691c436ee61",
+        "name": "Vol. 1",
+        "type": "Album"
+      },
+      {
+        "artist_credit_name": "Shaârghot",
+        "artists": [
+          {
+            "artist_credit_name": "Shaârghot",
+            "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+            "join_phrase": ""
+          }
+        ],
+        "caa_id": 34779763785,
+        "caa_release_mbid": "44f08d59-ad99-40de-af9f-66470e49f85c",
+        "date": "2017-11-25",
+        "mbid": "08cd42fe-cf7e-4e67-8fe6-93e2db557034",
+        "name": "Break Your Body",
+        "type": "EP"
+      },
+      {
+        "artist_credit_name": "Shaârghot",
+        "artists": [
+          {
+            "artist_credit_name": "Shaârghot",
+            "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+            "join_phrase": ""
+          }
+        ],
+        "caa_id": 26989737166,
+        "caa_release_mbid": "914ceadd-8875-404c-8b07-307222420815",
+        "date": "2019-02-08",
+        "mbid": "15f7d6b5-f9c4-4fb1-99e3-a8dc2c2d319b",
+        "name": "Vol.2 : The Advent Of Shadow",
+        "type": "Album"
+      },
+      {
+        "artist_credit_name": "Shaârghot",
+        "artists": [
+          {
+            "artist_credit_name": "Shaârghot",
+            "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+            "join_phrase": ""
+          }
+        ],
+        "caa_id": 37596724587,
+        "caa_release_mbid": "fb785ec3-c31b-4718-a6e2-94901d4e6cc8",
+        "date": "2023-12-01",
+        "mbid": "1e7e91e1-03de-425d-9959-58599d80adb7",
+        "name": "Vol. III - Let Me Out",
+        "type": "Album"
+      }
+    ],
+    "rels": {
+      "free streaming": "https://www.deezer.com/artist/4846440",
+      "purchase for download": "https://itunes.apple.com/fr/album/id1081931402",
+      "social network": "https://www.tiktok.com/@shaarghot_official",
+      "wikidata": "https://www.wikidata.org/wiki/Q98385266",
+      "youtube": "https://www.youtube.com/@shaarghot4625/featured"
+    },
+    "tag": {
+      "artist": [
+        {
+          "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+          "count": 1,
+          "genre_mbid": "cc28f5aa-5e19-487c-88e1-e56b022f1fdd",
+          "tag": "metal"
+        },
+        {
+          "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+          "count": 1,
+          "genre_mbid": "c187da0e-48a0-4de5-b759-4ca2a1503008",
+          "tag": "electropunk"
+        },
+        {
+          "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+          "count": 1,
+          "tag": "french"
+        },
+        {
+          "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+          "count": 1,
+          "tag": "french metal"
+        },
+        {
+          "artist_mbid": "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803",
+          "count": 2,
+          "genre_mbid": "d4df54b5-67b4-4fb7-8f73-79e71717a501",
+          "tag": "industrial metal"
+        }
+      ]
+    },
+    "type": "Group"
+  }
+]

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from groove_mcp import genius, http, itunes, server, similar
+from groove_mcp import genius, http, itunes, listenbrainz, server, similar
 from groove_mcp.config import settings
 
 pytestmark = pytest.mark.live
@@ -238,6 +238,17 @@ async def test_live_genius_release_years(monkeypatch):
     monkeypatch.setattr(settings, "genius_access_token", GENIUS_TOKEN)
     songs = {("Possessed", "The Exorcist"): 1985, ("Metallica", "One"): 1988}
     assert await genius.get_release_years(songs) == songs
+
+
+@pytest.mark.skipif(not LISTENBRAINZ_TOKEN, reason="LISTENBRAINZ_TOKEN is not set")
+async def test_listenbrainz_can_replace_musicbrainz():
+    """Its answers have to keep the link to Deezer that proves who an artist is."""
+    title, mbids = await listenbrainz.find_song("LiSA", "Crossing Field")
+    artist = await listenbrainz.get_artist(mbids[0])
+
+    assert (title.casefold(), artist.name) == ("crossing field", "LiSA")
+    assert "https://www.deezer.com/artist/11446160" in str(artist.links)
+    assert {g.primary_type for g in artist.release_groups} >= {"Album", "EP"}
 
 
 async def check(name, arguments, expected):

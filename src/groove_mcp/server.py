@@ -134,8 +134,9 @@ async def music_album_lookup(
 async def music_artist_lookup(name: str, lang: str = "en", limit: int = 10):
     """Get everything about an artist in one call, merged from several catalogs.
 
-    Returns biography, origin, genres, studio albums, top tracks, similar
+    Returns biography, origin, genres, studio albums, EPs, top tracks, similar
     artists, external links and IDs. `homonyms` lists others with the same name.
+    An album with a `deezer_id` may have the date of a reissue.
 
     Args:
         name: Artist or band name. To choose a homonym, add words of its description,

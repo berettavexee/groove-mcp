@@ -12,15 +12,17 @@ API docs: https://listenbrainz.readthedocs.io/
 
 import asyncio
 from collections.abc import Iterable
+from typing import Any
 from urllib.parse import quote
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from .cache import cached_items
 from .config import settings
+from .errors import NotFoundError
 from .http import ApiClient
 from .matching import track_score
-from .musicbrainz import check_mbid
+from .musicbrainz import MusicBrainzArtist, MusicBrainzReleaseGroup, check_mbid
 
 LISTENBRAINZ_API_BASE = "https://api.listenbrainz.org/1"
 LISTENBRAINZ_LABS_BASE = "https://labs.api.listenbrainz.org"
@@ -31,6 +33,8 @@ SIMILARITY_ALGORITHM = (
     "_filter_True_skip_30"
 )
 MAX_RESULTS = 100
+MAX_GENRES = 8
+WEEK = 7 * 86400
 MONTH = 30 * 86400
 MIN_MATCH_SCORE = 0.6
 
@@ -113,6 +117,12 @@ class ListenBrainzMetadata(ListenBrainzBase):
     isrcs: list[str] | None = None
     tags: list[str] | None = None
     credits: list[dict] | None = None
+
+
+class ListenBrainzArtist(MusicBrainzArtist):
+    """What ListenBrainz copies from MusicBrainz, on servers of its own."""
+
+    release_groups: list[MusicBrainzReleaseGroup]
 
 
 class ListenBrainzSimilarArtist(ListenBrainzBase):
@@ -323,6 +333,68 @@ async def get_listeners(artist_mbids: Iterable[str]) -> dict[str, int]:
 # --- Metadata lookup ---
 
 
+def _trim_artist(data: Any) -> dict:
+    """An artist in the shape of MusicBrainz, which has more: country, aliases..."""
+    if not data:
+        raise NotFoundError("ListenBrainz does not know this artist")
+    artist = data[0]
+    tags = (artist.get("tag") or {}).get("artist") or []
+    genres = sorted(
+        (t for t in tags if t.get("genre_mbid")), key=lambda t: -(t.get("count") or 0)
+    )
+    years = {"begin": artist.get("begin_year"), "end": artist.get("end_year")}
+    return {
+        "id": artist["artist_mbid"],
+        "name": artist["name"],
+        "type": artist.get("type"),
+        "area": artist.get("area"),
+        "life_span": {k: str(year) for k, year in years.items() if year} or None,
+        "genres": [t["tag"] for t in genres[:MAX_GENRES]] or None,
+        "links": {k: [url] for k, url in (artist.get("rels") or {}).items()} or None,
+        "release_groups": sorted(
+            (
+                {
+                    "id": g["mbid"],
+                    "title": g["name"],
+                    "primary_type": g.get("type"),
+                    "secondary_types": g.get("secondary_types"),
+                    "first_release_date": g.get("date"),
+                }
+                for g in artist.get("release_group") or []
+            ),
+            key=lambda g: g["first_release_date"] or "9999",
+        ),
+    }
+
+
+async def get_artist(artist_mbid: str) -> ListenBrainzArtist:
+    """An artist and its discography. Without a token, it may be refused."""
+    data = await _api.get(
+        "/metadata/artist/",
+        {
+            "artist_mbids": check_mbid(artist_mbid),
+            "inc": "artist tag release_group",
+        },
+        transform=_trim_artist,
+        ttl=WEEK,
+    )
+    return ListenBrainzArtist(**data)
+
+
+async def find_song(artist_name: str, recording_name: str) -> tuple[str, list[str]]:
+    """Title and artist MBIDs of the closest song. It takes a token.
+
+    It may be a remix with the MBID of who made it, even under the name of the artist.
+    """
+    data = await _api.get(
+        "/metadata/lookup/",
+        {"artist_name": artist_name, "recording_name": recording_name},
+        ttl=WEEK,
+    )
+    data = data or {}
+    return data.get("recording_name") or "", data.get("artist_mbids") or []
+
+
 async def search_recordings(query: str, limit: int = 10) -> list[dict]:
     """Search MusicBrainz recordings with ListenBrainz Labs' fuzzy search.
 
@@ -360,7 +432,7 @@ async def get_metadata_for_recording(
     data = await _api.get(
         "/metadata/recording/",
         {"recording_mbids": mbid, "inc": "artist tag release"},
-        ttl=604800,
+        ttl=WEEK,
     )
     # The API may answer with the MBID this one was merged into.
     entry = next(iter((data or {}).values()), {})

@@ -50,6 +50,29 @@ def time_limit(seconds: float) -> Iterator[None]:
         _deadline.reset(token)
 
 
+# Failures still allowed to each service, within `give_up_after`.
+_patience: ContextVar[dict[str, int] | None] = ContextVar("patience", default=None)
+
+
+@contextmanager
+def give_up_after(service: str, failures: int) -> Iterator[None]:
+    """Stop asking a service once it left this many requests of a block unanswered.
+
+    The next ones fail at once, unless the cache has a copy, even an expired one.
+    """
+    token = _patience.set({service: failures})
+    try:
+        yield
+    finally:
+        _patience.reset(token)
+
+
+def give_up(service: str) -> None:
+    """Stop asking a service, until the end of the `give_up_after` block."""
+    if patience := _patience.get():
+        patience[service] = 0
+
+
 _clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
     weakref.WeakKeyDictionary()
 )
@@ -204,10 +227,15 @@ class ApiClient:
         *,
         as_text: bool = False,
     ) -> Any:
+        patience = _patience.get() or {}
+        if patience.get(self.service, 1) <= 0:
+            raise UpstreamUnavailableError(f"{self.label} is not answering")
         deadline = min(clock() + RETRY_BUDGET, _deadline.get())
         for attempt in range(1, MAX_INVITED_ATTEMPTS + 1):
-            await self._throttle()
+            was_sent = False
             try:
+                await self._throttle()
+                was_sent = True
                 return await self._send(
                     url, params, check, not_found, body, as_text=as_text
                 )
@@ -215,8 +243,12 @@ class ApiClient:
                 invited = getattr(exc, "retry_after", 0.0)
                 delay = invited or 2.0 ** (attempt - 1)
                 last = MAX_INVITED_ATTEMPTS if invited else MAX_ATTEMPTS
-                too_late = clock() + delay > deadline or has_copy.get()
+                too_late = clock() + delay > deadline or not was_sent or has_copy.get()
                 if not exc.retryable or attempt >= last or too_late:
+                    # With a copy, it was only asked once: this proves nothing.
+                    was_asked = (was_sent or attempt > 1) and not has_copy.get()
+                    if exc.retryable and was_asked and self.service in patience:
+                        patience[self.service] -= 1
                     raise
             await _sleep(delay)
         raise AssertionError("unreachable")

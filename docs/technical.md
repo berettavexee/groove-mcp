@@ -11,7 +11,7 @@ returns a single record with the IDs needed by the other tools:
   BPM, credits (producers, writers, performers), cover, lyrics
 - `music_album_lookup` — By title and artist, or UPC: type, original release date,
   label, genres, tracklist, cover, Wikipedia summary, links
-- `music_artist_lookup` — By name: biography, origin, genres, studio albums, top
+- `music_artist_lookup` — By name: biography, origin, genres, studio albums, EPs, top
   tracks, similar artists, links
 - `music_playlist_build` — From songs, albums, artists or a style: a playlist saved as a
   CSV file
@@ -27,6 +27,19 @@ Deezer, neither a link nor an album in common, it is left out if the name has ho
 To choose one of them, add a genre, a country or some words of its description, in English:
 "Jupiter (visual kei)", "Covenant (Sweden)". The `deezer_id` of the list works too. This is
 also possible in playlists. If no homonym fits, their descriptions are suggested.
+
+MusicBrainz is often saturated. An artist then comes from the next catalog that answers:
+
+1. **ListenBrainz**, with a free token (`LISTENBRAINZ_TOKEN`), at the first request that
+   MusicBrainz leaves unanswered. It has a copy of its data on other servers: albums, EPs,
+   genres, and the way to the biography, but neither the country nor the aliases. An artist
+   is found by a song, and left out unless it has a link to the page on Deezer, or else the
+   same name and the same song.
+2. **MusicBrainz again**, if ListenBrainz has no token or does not find the artist. After a
+   second failure, it is not asked any more.
+3. **Deezer**, for the albums and the EPs only. They have a `deezer_id` instead of an
+   `mbid`, some live albums and compilations are among them, and the date may be that of a
+   reissue.
 
 ## Playlists
 `music_playlist_build` makes dozens of requests, but the assistant only receives the

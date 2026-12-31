@@ -2,6 +2,7 @@
 
 import pytest
 
+from groove_mcp import cache
 from groove_mcp import listenbrainz as lb
 from groove_mcp.config import settings
 from groove_mcp.errors import GrooveError, NotFoundError
@@ -12,6 +13,15 @@ API = "https://api.listenbrainz.org/1"
 LABS = "https://labs.api.listenbrainz.org"
 ARTIST = "056e4f3e-d505-4dad-8ec1-d04f521cbb56"
 RECORDING = "60fa767a-d85d-4991-82bc-4294e0b11ae7"
+
+
+async def test_an_unknown_artist_is_not_cached(api):
+    api.add(f"{API}/metadata/artist/", [])
+
+    with pytest.raises(NotFoundError, match="does not know"):
+        await lb.get_artist(ARTIST)
+
+    assert cache.get_cache().stats()["total_entries"] == 0
 
 
 async def test_user_stats_are_gathered_from_several_endpoints(api):

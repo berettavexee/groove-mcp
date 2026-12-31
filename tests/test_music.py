@@ -236,6 +236,7 @@ def homonyms(api):
     for i in KNOWN:
         api.add(f"{DEEZER}/artist/{i}/top", {"data": []})
         api.add(f"{DEEZER}/artist/{i}/related", {"data": []})
+        api.add(f"{DEEZER}/artist/{i}/albums", {"data": []})
         api.add(f"{MB}/artist/{mb_id(KNOWN[i][0])}", mb_artist(i, f"{PAGE}{i}"))
     api.add(f"{MB}/release-group", {"release-groups": []})
     api.add("https://labs.api.listenbrainz.org/similar-artists/json", [])
@@ -318,6 +319,7 @@ async def test_an_album_tells_homonyms_apart(homonyms, albums, found):
     groups = [{"id": mb_id(50 + i), "title": t}
               for i, t in enumerate(["LEO-NiNE", "LiSA", "Best Of"])]  # fmt: skip
     homonyms.add(f"{MB}/release-group", {"release-groups": groups})
+    homonyms._routes[f"{DEEZER}/artist/11/albums"].clear()
     homonyms.add(
         f"{DEEZER}/artist/11/albums",
         {"data": [{"id": i, "title": t} for i, t in enumerate(albums)]},
@@ -467,6 +469,186 @@ async def test_a_song_tells_homonyms_apart_on_genius(homonyms, monkeypatch):
     artist = await music.lookup_artist("LiSA")
 
     assert artist["genius"]["description"] == "Sings Gurenge"
+
+
+LB = "https://api.listenbrainz.org/1/metadata"
+SHAARGHOT = "51e3a04e-9bf5-4efc-a4ea-72de4a9f0803"
+
+
+@pytest.fixture
+def saturated(api, monkeypatch):
+    """MusicBrainz refuses everything, and ListenBrainz can take over."""
+    monkeypatch.setattr(settings, "listenbrainz_token", "tok")
+    api._routes[f"{MB}/url"].clear()
+    for path in ("url", "artist", f"artist/{SHAARGHOT}", "release-group"):
+        api.add(f"{MB}/{path}", status=503, headers={"Retry-After": "1"})
+    page = {"id": 4846440, "name": "Shaârghot", "nb_fan": 5000}
+    api.add(f"{DEEZER}/search/artist", {"data": [page]})
+    song = {"id": 1, "title": "Break Your Body (Live)", "album": {"title": "Vol. 2"}}
+    api.add(f"{DEEZER}/artist/4846440/top", {"data": [song]})
+    api.add(f"{DEEZER}/artist/4846440/related", {"data": []})
+    song = {"recording_name": "Break Your Body", "artist_mbids": [SHAARGHOT]}
+    api.add(f"{LB}/lookup/", song)
+    api.add(f"{LB}/artist/", load("listenbrainz_artist"))
+    api.add("https://labs.api.listenbrainz.org/similar-artists/json", [])
+    api.add(
+        "https://www.wikidata.org/w/api.php",
+        {"entities": {"Q98385266": {"sitelinks": {"frwiki": {"title": "S"}}}}},
+    )
+    api.add(
+        "https://fr.wikipedia.org/api/rest_v1/page/summary/S",
+        load("wikipedia_summary"),
+    )
+    return api
+
+
+ON_DEEZER = {
+    "data": [
+        {"id": i, "title": title, "record_type": kind, "release_date": date}
+        for i, (title, kind, date) in enumerate(
+            [
+                ("Vol. 2 (Deluxe Edition)", "album", "2019-02-08"),
+                ("Vol. 2", "album", "2019-02-08"),
+                ("Vol. 2", "album", "2021-01-01"),
+                ("Vol. 1", "album", "2016-01-06"),
+                ("Vol. 1 (Live)", "album", "2017-01-01"),
+                ("Live at La Cigale", "album", "2025-10-01"),
+                ("Shaârghot (Best Of)", "album", "2024-01-01"),
+                ("Mad Party", "ep", "2013-07-13"),
+                ("Jump", "single", "2023-01-01"),
+            ]
+        )
+    ]
+}
+
+
+def asked(api, host):
+    return [r for r in api.requests if r.url.host == host]
+
+
+async def test_listenbrainz_takes_over_from_musicbrainz(saturated):
+    artist = await music.lookup_artist("Shaârghot", "fr")
+
+    assert artist["ids"]["musicbrainz_artist"] == SHAARGHOT
+    assert (artist["type"], artist["area"]) == ("Group", "Paris")
+    assert artist["life_span"] == {"begin": "2011"}
+    assert artist["genres"] == ["industrial metal", "metal", "electropunk"]
+    assert artist["wikipedia"]["lang"] == "fr"
+    assert [a["title"] for a in artist["studio_albums"]] == [
+        "Vol. 1",
+        "Vol.2 : The Advent Of Shadow",
+        "Vol. III - Let Me Out",
+    ]
+    assert [(e["title"], e["date"]) for e in artist["eps"]] == [
+        ("Mad Party", "2013-07-13"),
+        ("Break Your Body", "2017-11-25"),
+    ]
+    assert artist["sources"]["musicbrainz"].startswith("error")
+    assert artist["sources"]["listenbrainz_artist"] == "ok"
+    # It was given up after a single request, with its retries.
+    assert {r.url.path for r in asked(saturated, "musicbrainz.org")} == {"/ws/2/url"}
+    lookup = next(r for r in saturated.requests if r.url.path.endswith("/lookup/"))
+    assert lookup.url.params["recording_name"] == "Break Your Body"
+
+
+def answer(api, song="Break Your Body", **change):
+    """What ListenBrainz knows of the artist of this song."""
+    api._routes[f"{LB}/artist/"].clear()
+    api.add(f"{LB}/artist/", [{**load("listenbrainz_artist")[0], **change}])
+    api._routes[f"{LB}/lookup/"].clear()
+    api.add(f"{LB}/lookup/", {"recording_name": song, "artist_mbids": [SHAARGHOT]})
+
+
+async def test_a_second_chance_when_listenbrainz_cannot_take_over(saturated):
+    """It does not find those whose main name is in another alphabet."""
+    saturated._routes[f"{LB}/lookup/"].clear()
+    saturated.add(f"{LB}/lookup/", {})
+    for path in ("artist", f"artist/{SHAARGHOT}", "release-group"):
+        saturated._routes[f"{MB}/{path}"].clear()
+    described = {"id": SHAARGHOT, "name": "Shaârghot", "country": "FR"}
+    found = {"count": 1, "offset": 0, "artists": [described]}
+    saturated.add(f"{MB}/artist", found)
+    saturated.add(f"{MB}/artist/{SHAARGHOT}", described)
+    group = {"id": mb_id(1), "title": "Vol. 1", "primary-type": "Album"}
+    saturated.add(f"{MB}/release-group", {"release-groups": [group]})
+
+    artist = await music.lookup_artist("Shaârghot", "fr")
+
+    assert artist["country"] == "FR"
+    assert artist["studio_albums"] == [{"title": "Vol. 1", "mbid": mb_id(1)}]
+    assert artist["sources"]["musicbrainz"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"rels": {}},
+        {"name": "シャールゴット"},  # with a link to the page
+        {"song": "Other Song"},  # same
+    ],
+)
+async def test_the_same_artist_on_listenbrainz(saturated, change):
+    answer(saturated, **change)
+
+    artist = await music.lookup_artist("Shaârghot", "fr")
+
+    assert artist["ids"]["musicbrainz_artist"] == SHAARGHOT
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"rels": {"free streaming": f"{PAGE}999"}},
+        # The remix of a song has the name of the artist, but the MBID of who made it.
+        {"rels": {}, "name": "Noc.V", "song": "Break Your Body (Noc.V Remix)"},
+        {"rels": {}, "song": "Other Song"},
+    ],
+)
+async def test_someone_else_on_listenbrainz_is_not_used(saturated, change):
+    answer(saturated, **change)
+    saturated.add(f"{DEEZER}/artist/4846440/albums", ON_DEEZER)
+
+    artist = await music.lookup_artist("Shaârghot", "fr")
+
+    assert artist["ids"] == {"deezer_artist": 4846440}
+    assert "genres" not in artist
+    assert "surely" in artist["sources"]["listenbrainz_artist"]
+    assert artist["studio_albums"][0]["deezer_id"] == 3
+
+
+async def test_deezer_lists_the_albums_without_a_token(saturated, monkeypatch):
+    monkeypatch.setattr(settings, "listenbrainz_token", "")
+    saturated.add(f"{DEEZER}/artist/4846440/albums", ON_DEEZER)
+
+    artist = await music.lookup_artist("Shaârghot", "fr")
+
+    # Neither the reissues, the live albums, the best of nor the singles.
+    assert artist["studio_albums"] == [
+        {"title": "Vol. 1", "date": "2016-01-06", "deezer_id": 3},
+        {"title": "Vol. 2", "date": "2019-02-08", "deezer_id": 1},
+    ]
+    assert [e["title"] for e in artist["eps"]] == ["Mad Party"]
+    assert asked(saturated, "api.listenbrainz.org") == []
+    # Whose page it is, then a search by name, and nothing more.
+    paths = {r.url.path for r in asked(saturated, "musicbrainz.org")}
+    assert paths == {"/ws/2/url", "/ws/2/artist"}
+
+
+async def test_only_the_albums_come_from_listenbrainz(saturated):
+    """MusicBrainz described the artist, then stopped answering."""
+    saturated._routes[f"{MB}/url"].clear()
+    page = {"resource": f"{PAGE}4846440", "relations": [{"artist": {"id": SHAARGHOT}}]}
+    saturated.add(f"{MB}/url", page)
+    saturated._routes[f"{MB}/artist/{SHAARGHOT}"].clear()
+    described = {"id": SHAARGHOT, "name": "Shaârghot", "country": "FR"}
+    saturated.add(f"{MB}/artist/{SHAARGHOT}", described)
+
+    artist = await music.lookup_artist("Shaârghot", "fr")
+
+    assert artist["country"] == "FR"
+    assert artist["sources"]["musicbrainz_albums"].startswith("error")
+    assert len(artist["studio_albums"]) == 3
+    assert f"{LB}/lookup/" not in saturated.urls()  # its MBID is known
 
 
 async def test_little_known_artist_uses_the_other_sources(api, monkeypatch):

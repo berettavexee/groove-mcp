@@ -8,6 +8,7 @@ instead of failing the whole lookup.
 """
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
@@ -22,7 +23,7 @@ from . import (
 )
 from .config import settings
 from .errors import MAX_SUGGESTIONS, GrooveError, NotFoundError
-from .http import time_limit
+from .http import give_up, give_up_after, time_limit
 from .matching import (
     credit_similarity,
     has_unusual_capitals,
@@ -47,6 +48,7 @@ from .versions import (
     is_shorter_twin,
     preference,
     song_key,
+    version_rank,
     without_version,
 )
 
@@ -64,6 +66,9 @@ HOMONYM_SECONDS = 6.0
 MAX_BIOGRAPHY = 1500  # characters
 MAX_SONGS = 10  # of an artist, when a title is not found
 SUGGESTION_SECONDS = 8.0
+STAND_IN_SECONDS = 8.0  # for ListenBrainz, when MusicBrainz does not answer
+STAND_IN_SONGS = 3  # tried to find an artist there
+_NOT_STUDIO = re.compile(r"\b(?:best of|greatest hits|live (?:at|in|from))\b", re.I)
 
 
 class _Sources:
@@ -85,6 +90,10 @@ class _Sources:
             return None
         self.status[name] = "ok" if result not in (None, []) else "not found"
         return result
+
+    def failed(self, name: str) -> bool:
+        """Whether a source did not answer, unlike one that found nothing."""
+        return self.status.get(name, "").startswith("error")
 
     def not_found(self, kind: str) -> NotFoundError:
         details = "; ".join(f"{k}: {v}" for k, v in self.status.items())
@@ -890,6 +899,94 @@ async def _find_mb_artist(
     )
 
 
+async def _find_lb_artist(
+    page: dict, mbids: list[str] | None, limit: int
+) -> listenbrainz.ListenBrainzArtist:
+    """The artist of a Deezer page on ListenBrainz, when MusicBrainz does not answer.
+
+    Unless its MBID is known, it is found by one of its songs. A link to the page proves
+    who it is, and a link to another page that it is someone else. Without any, it must
+    have the same name and the same song.
+    """
+    name = page["name"]
+    with time_limit(STAND_IN_SECONDS):
+        if mbids and len(mbids) == 1:
+            return await listenbrainz.get_artist(mbids[0])
+        top = await deezer.get_artist_top_data(page["id"], limit)
+        titles = dict.fromkeys(without_version(t["title"]) for t in top["data"])
+        for title in list(titles)[:STAND_IN_SONGS]:
+            song, found = await listenbrainz.find_song(name, title)
+            is_same_song = similarity(title, song) >= 0.8
+            for mbid in found:
+                if mbids and mbid not in mbids:
+                    continue
+                artist = await listenbrainz.get_artist(mbid)
+                pages = _deezer_ids(artist)
+                is_alike = is_same_song and name_similarity(name, artist.name) >= 0.8
+                if page["id"] in pages or (is_alike and not pages):
+                    return artist
+    raise NotFoundError(f"No ListenBrainz artist is surely this {name!r}")
+
+
+def _studio_albums_on_deezer(albums: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Albums and EPs of a page, without the reissues and the live ones that say so."""
+    found: dict[str, dict[str, dict]] = {"album": {}, "ep": {}}
+    # The shortest title of the first release is that of the original edition.
+    for album in sorted(
+        albums, key=lambda a: (a.get("release_date") or "9999", len(a["title"]))
+    ):
+        title, kind = album["title"], album.get("record_type")
+        if kind in found and version_rank(title) < 2 and not _NOT_STUDIO.search(title):
+            found[kind].setdefault(
+                song_key(_simple_title(title)),
+                {
+                    "title": title,
+                    "date": album.get("release_date"),
+                    "deezer_id": album["id"],
+                },
+            )
+    return list(found["album"].values()), list(found["ep"].values())
+
+
+async def _find_albums(
+    sources: _Sources,
+    artist: musicbrainz.MusicBrainzArtist | None,
+    deezer_id: int | None,
+) -> tuple[list[dict], list[dict]]:
+    """Studio albums and EPs of an artist, from the first catalog that lists any."""
+    groups: list[musicbrainz.MusicBrainzReleaseGroup] = []
+    if isinstance(artist, listenbrainz.ListenBrainzArtist):
+        groups = artist.release_groups
+    elif artist:
+        found = await sources.run(
+            "musicbrainz_albums",
+            musicbrainz.get_artist_release_groups(artist.id, "album|ep", 100),
+        )
+        groups = found["release_groups"] if found else []
+        if sources.failed("musicbrainz_albums") and settings.listenbrainz_token:
+            with time_limit(STAND_IN_SECONDS):
+                other = await sources.run(
+                    "listenbrainz_artist", listenbrainz.get_artist(artist.id)
+                )
+            groups = other.release_groups if other else []
+    if groups:
+        albums, eps = (
+            [
+                {"title": g.title, "date": g.first_release_date, "mbid": g.id}
+                for g in groups
+                if (g.primary_type or "").lower() == kind and not g.secondary_types
+            ]
+            for kind in ("album", "ep")
+        )
+        return albums, eps
+    if deezer_id is None:
+        return [], []
+    page = await sources.run(
+        "deezer_albums", deezer.get_artist_albums_data(deezer_id, 100)
+    )
+    return _studio_albums_on_deezer((page or {}).get("data", []))
+
+
 async def _find_genius_artist(
     names: list[str], songs: list[str], has_homonyms: bool
 ) -> genius.GeniusArtist:
@@ -906,12 +1003,20 @@ async def _find_genius_artist(
 async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
     """Merge everything known about an artist.
 
+    MusicBrainz is often saturated. ListenBrainz, which has a copy of its data, takes
+    over at the first failure, with a token. When it cannot, MusicBrainz gets a second
+    chance, as nothing else has the genres and the way to the biography.
+
     Args:
         name: Artist or band name, with a precision in brackets for a homonym.
         lang: Language of the Wikipedia biography.
-        limit: Maximum number of top tracks, albums and similar artists.
+        limit: Maximum number of top tracks and similar artists.
     """
-    limit = max(1, min(limit, 50))
+    with give_up_after("musicbrainz", 2):
+        return await _merge_artist(name, lang, max(1, min(limit, 50)))
+
+
+async def _merge_artist(name: str, lang: str, limit: int) -> dict:
     sources = _Sources()
     plain, precision = split_precision(name)
     chosen = None
@@ -924,15 +1029,35 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
     homonyms = await _homonyms_on_deezer(dz) if dz else []
     deezer_ids = [dz["id"], *(h["deezer_id"] for h in homonyms)] if dz else []
     pages = await musicbrainz.get_artists_on_deezer(deezer_ids)
-    mb_artist = await sources.run(
-        "musicbrainz",
-        _find_mb_artist(
-            dz["name"] if dz else plain,
-            dz["id"] if dz else None,
-            [chosen] if chosen else pages.get(dz["id"]) if dz else None,
-            bool(homonyms),
-        ),
-    )
+    mbids = [chosen] if chosen else pages.get(dz["id"]) if dz else None
+
+    async def find_on_listenbrainz() -> listenbrainz.ListenBrainzArtist | None:
+        if dz is None or not settings.listenbrainz_token:
+            return None
+        found = await sources.run(
+            "listenbrainz_artist", _find_lb_artist(dz, mbids, limit)
+        )
+        if found:
+            give_up("musicbrainz")
+        return found
+
+    mb_artist: musicbrainz.MusicBrainzArtist | None = None
+    is_silent = dz is not None and dz["id"] not in pages
+    if is_silent:
+        sources.status["musicbrainz"] = "error: MusicBrainz is not answering"
+        mb_artist = await find_on_listenbrainz()
+    if mb_artist is None:
+        mb_artist = await sources.run(
+            "musicbrainz",
+            _find_mb_artist(
+                dz["name"] if dz else plain,
+                dz["id"] if dz else None,
+                mbids,
+                bool(homonyms),
+            ),
+        )
+        if sources.failed("musicbrainz") and not is_silent:
+            mb_artist = await find_on_listenbrainz()
     if dz is None and mb_artist is None:
         raise sources.not_found("Artist")
 
@@ -940,15 +1065,11 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
         return None
 
     mbid = mb_artist.id if mb_artist else None
-    top, albums, bio, similar, others = await asyncio.gather(
+    top, (albums, eps), bio, similar, others = await asyncio.gather(
         sources.run("deezer_top", deezer.get_artist_top_data(dz["id"], limit))
         if dz
         else skipped(),
-        sources.run(
-            "musicbrainz_albums", musicbrainz.get_artist_release_groups(mbid, "album")
-        )
-        if mbid
-        else skipped(),
+        _find_albums(sources, mb_artist, dz["id"] if dz else None),
         sources.run(
             "wikipedia", wikipedia.get_summary_from_links(mb_artist.links, lang)
         )
@@ -988,9 +1109,6 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
     description = (profile.description if profile else None) or ""
     if len(description) > MAX_BIOGRAPHY:
         description = description[:MAX_BIOGRAPHY] + "…"
-    studio_albums = [
-        g for g in (albums or {}).get("release_groups", []) if not g.secondary_types
-    ]
 
     return prune(
         {
@@ -1010,10 +1128,8 @@ async def lookup_artist(name: str, lang: str = "en", limit: int = 10) -> dict:
             else None,
             "deezer_fans": dz.get("nb_fan"),
             "picture_url": dz.get("picture_xl"),
-            "studio_albums": [
-                {"title": g.title, "date": g.first_release_date, "mbid": g.id}
-                for g in studio_albums
-            ],
+            "studio_albums": albums,
+            "eps": eps,
             "top_tracks": [
                 {
                     "title": t.get("title"),

@@ -643,7 +643,10 @@ async def get_artist(
 async def get_artist_release_groups(
     artist_mbid: str, type_: str | None = "album", limit: int = 50, offset: int = 0
 ) -> dict:
-    """Get an artist's discography, one entry per album rather than per edition."""
+    """Get an artist's discography, one entry per album rather than per edition.
+
+    Several types can be joined, as in "album|ep".
+    """
     params: dict = {
         "artist": check_mbid(artist_mbid),
         # Like musicbrainz.org: leave out albums that only exist as bootlegs.
@@ -652,7 +655,7 @@ async def get_artist_release_groups(
         "offset": max(0, offset),
     }
     if type_:
-        if type_ not in RELEASE_GROUP_TYPES:
+        if not RELEASE_GROUP_TYPES.issuperset(type_.split("|")):
             raise ValueError(
                 f"type must be one of: {', '.join(sorted(RELEASE_GROUP_TYPES))}"
             )
