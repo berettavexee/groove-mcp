@@ -2,8 +2,8 @@
 
 import pytest
 
-from groove_mcp import wikipedia
-from groove_mcp.errors import NotFoundError
+from groove_mcp import cache, wikipedia
+from groove_mcp.errors import NotFoundError, UpstreamUnavailableError
 
 from .conftest import load
 
@@ -25,6 +25,16 @@ async def test_artist_summary(api):
     assert summary.lang == "fr"
     assert summary.extract.startswith("Daft Punk est un groupe français")
     assert summary.url == "https://fr.wikipedia.org/wiki/Daft_Punk"
+
+
+async def test_a_busy_wikidata_is_not_a_missing_article(api):
+    """It answers with HTTP 200, and must be asked again the next time."""
+    api.add(WIKIDATA, {"error": {"code": "too-busy", "info": "Too busy"}})
+
+    with pytest.raises(UpstreamUnavailableError, match="Too busy"):
+        await wikipedia.get_summary_from_links(LINKS, "fr")
+
+    assert cache.get_cache().stats()["total_entries"] == 0
 
 
 async def test_falls_back_to_english(api):

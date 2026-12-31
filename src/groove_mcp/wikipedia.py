@@ -5,12 +5,13 @@ avoids the homonyms a search by name would bring back.
 """
 
 import re
+from typing import Any
 from urllib.parse import quote
 
 from pydantic import BaseModel
 
 from . import musicbrainz
-from .errors import NotFoundError
+from .errors import NotFoundError, UpstreamUnavailableError
 from .http import ApiClient
 
 _LANG_RE = re.compile(r"[a-z]{2,3}")
@@ -50,6 +51,12 @@ async def get_summary(title: str, lang: str = "en") -> WikipediaSummary:
     )
 
 
+def _check(data: Any) -> None:
+    """Wikidata reports its errors with HTTP 200, mostly when it is too busy."""
+    if isinstance(data, dict) and (error := data.get("error")):
+        raise UpstreamUnavailableError(f"Wikidata error: {error.get('info')}")
+
+
 async def get_summary_from_links(
     links: dict[str, list[str]] | None, lang: str = "en"
 ) -> WikipediaSummary:
@@ -71,6 +78,7 @@ async def get_summary_from_links(
             "sitefilter": "|".join(sorted({f"{lang}wiki", "enwiki"})),
             "format": "json",
         },
+        check=_check,
     )
     sitelinks = data.get("entities", {}).get(qid, {}).get("sitelinks", {})
     for candidate in dict.fromkeys((lang, "en")):
